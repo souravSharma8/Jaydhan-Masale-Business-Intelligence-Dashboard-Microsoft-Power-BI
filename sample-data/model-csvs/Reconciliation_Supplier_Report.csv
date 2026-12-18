@@ -1,0 +1,5 @@
+Supplier_Name,Purchase_Register_Net,Purchase_Invoice_Count,Supplier_Trade_Report_Amt,Variance,Reconciliation_Status
+APEX SPICE MILLS (SAMPLE),8116.5,2,8116.5,0.0,Reconciled (Exact Match)
+DUPLICATE VENDOR DEMO CORP,3675.0,2,7350.0,-3675.0,Variance (Detailed in Report)
+GOLDEN HARVEST TRADERS (SAMPLE),3045.0,1,3045.0,0.0,Reconciled (Exact Match)
+METRO BULK SPICES (SAMPLE),3360.0,1,3360.0,0.0,Reconciled (Exact Match)

@@ -1,0 +1,11 @@
+Raw_Product_Name,Grade,Stock_Qty,Stock_Status_Flag,Report_Date
+TURMERIC POWDER,A,42.5,Positive Stock,2026-10-07
+RED CHILLI POWDER,A,35.0,Positive Stock,2026-10-07
+GARAM MASALA BLEND,NONE,-18.5,Negative Stock (Data Issue),2026-10-07
+CURRY SPICE BLEND,NONE,-9.2,Negative Stock (Data Issue),2026-10-07
+CORIANDER WHOLE,A,60.0,Positive Stock,2026-10-07
+CUMIN SEEDS,A,28.0,Positive Stock,2026-10-07
+BLACK PEPPER WHOLE,A,14.0,Positive Stock,2026-10-07
+CORIANDER POWDER,NONE,-12.0,Negative Stock (Data Issue),2026-10-07
+CUMIN POWDER,A,0.0,Zero Stock,2026-10-07
+MIXED SEASONING,NONE,11.5,Positive Stock,2026-10-07
