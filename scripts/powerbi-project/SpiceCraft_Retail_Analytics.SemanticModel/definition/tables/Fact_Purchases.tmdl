@@ -1,0 +1,123 @@
+table Fact_Purchases
+	lineageTag: 058092d8-c324-4a14-a18d-0bd0848ddf3e
+
+	column Purchase_Key
+		dataType: string
+		isHidden
+		lineageTag: 4814628e-90b5-4b63-94cd-e7150652b9f2
+		summarizeBy: none
+		sourceColumn: Purchase_Key
+
+	column Invoice_No
+		dataType: string
+		lineageTag: 2d7f4ccc-d748-434b-887e-ae350a8f1e1e
+		summarizeBy: none
+		sourceColumn: Invoice_No
+
+	column Purchase_Date
+		dataType: dateTime
+		formatString: dd-mmm-yyyy
+		lineageTag: 5dacfb4e-58eb-4ed5-9838-32bef05498fa
+		summarizeBy: none
+		sourceColumn: Purchase_Date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Supplier_Key
+		dataType: string
+		lineageTag: 99b69cc0-67fe-4e43-b1d3-0655f1ba84a3
+		summarizeBy: none
+		sourceColumn: Supplier_Key
+
+	column Supplier_GSTIN
+		dataType: string
+		lineageTag: bf3dce7f-3446-41e5-9829-7bc4d2f40088
+		summarizeBy: none
+		sourceColumn: Supplier_GSTIN
+
+	column Basic_Amount
+		dataType: double
+		lineageTag: 83883e7a-f651-41ec-bb34-1975c1ed254e
+		summarizeBy: sum
+		sourceColumn: Basic_Amount
+
+	column Discount
+		dataType: double
+		lineageTag: 4a29955d-1768-427a-a9ca-2b02be77c090
+		summarizeBy: sum
+		sourceColumn: Discount
+
+	column Packing
+		dataType: double
+		lineageTag: 58a2a1af-3da7-4ae0-acf3-ba015be11bb6
+		summarizeBy: sum
+		sourceColumn: Packing
+
+	column APMC_Fee
+		dataType: double
+		lineageTag: c4f6d47d-aafe-489d-a7b7-6613df018590
+		summarizeBy: sum
+		sourceColumn: APMC_Fee
+
+	column Taxable_Amount
+		dataType: double
+		lineageTag: 0eeaa47e-be19-47b4-a946-ed1831bb5a8f
+		summarizeBy: sum
+		sourceColumn: Taxable_Amount
+
+	column Tax_Amount
+		dataType: double
+		lineageTag: 0896991f-633a-4c89-abf4-bb043c6e167f
+		summarizeBy: sum
+		sourceColumn: Tax_Amount
+
+	column Other_Adjustment
+		dataType: double
+		lineageTag: cd1b940d-b603-4ad1-a673-9efb00d7e177
+		summarizeBy: sum
+		sourceColumn: Other_Adjustment
+
+	column Net_Amount
+		dataType: double
+		lineageTag: e33be9fb-4e07-4e73-8a05-5e27cc64e5b2
+		summarizeBy: sum
+		sourceColumn: Net_Amount
+
+	column Source_File
+		dataType: string
+		lineageTag: 9706af2b-b399-4d85-b144-8d32d393dd21
+		summarizeBy: none
+		sourceColumn: Source_File
+
+	partition Fact_Purchases = m
+		mode: import
+		source =
+				let
+				    Num = (v) => try Number.From(v) otherwise null,
+				    Hdr = Table.SelectRows(Stg_Purchase, each [#"Inv.No."] <> null),
+				    Shaped = Table.FromRecords(
+				        Table.TransformRows(Hdr, (r) => [
+				            Purchase_Key = "PUR|" & r[Invoice_Key],
+				            Invoice_No = Text.From(r[#"Inv.No."]),
+				            Purchase_Date = r[Hdr_Date],
+				            Supplier_Key = fnNormName(Text.From(r[#"Party Name"] ?? "UNKNOWN")),
+				            Supplier_GSTIN = Text.Trim(Text.From(r[GSTIN] ?? "")),
+				            Basic_Amount = Num(r[#"Tot. Basic Amt."]),
+				            Discount = Num(r[Discount]) ?? 0,
+				            Packing = Num(r[PACKING]) ?? 0,
+				            APMC_Fee = Num(r[APMC]) ?? 0,
+				            Taxable_Amount = Num(r[#"Tot. Taxable Amt."]),
+				            Tax_Amount = (Num(r[#"Tot. IGST"]) ?? 0) + (Num(r[#"Tot. CGST"]) ?? 0) + (Num(r[#"Tot. SGST"]) ?? 0),
+				            Other_Adjustment = Num(r[Other]) ?? 0,
+				            Net_Amount = Num(r[#"Net Amt"]),
+				            Source_File = r[Source_File]
+				        ]),
+				        type table [Purchase_Key = text, Invoice_No = text, Purchase_Date = nullable date, Supplier_Key = text,
+				                    Supplier_GSTIN = text, Basic_Amount = nullable number, Discount = number, Packing = number,
+				                    APMC_Fee = number, Taxable_Amount = nullable number, Tax_Amount = number,
+				                    Other_Adjustment = number, Net_Amount = nullable number, Source_File = text])
+				in
+				    Shaped
+
+	annotation PBI_ResultType = Table
+

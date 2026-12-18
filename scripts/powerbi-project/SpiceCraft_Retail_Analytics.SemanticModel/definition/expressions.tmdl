@@ -1,0 +1,574 @@
+/// Folder that holds the Legacy ERP Excel exports (drop files here, then Refresh)
+expression SourceFolder = "D:\Mini Project\SpiceCraft_PowerBI\Recovery_Delivery\ExcelDrop" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: 703f2052-1389-4e7e-9cec-c7799db1a3c1
+
+	annotation PBI_ResultType = Text
+
+/// Part of the file name that identifies Sale Register exports
+expression SalesFilePattern = "sale" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: c6dc75a2-125d-40f4-b312-0af4a859fe6d
+
+	annotation PBI_ResultType = Text
+
+/// Part of the file name that identifies Purchase Register exports
+expression PurchaseFilePattern = "purchase" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: ae23c623-2179-4001-bc08-d2d8a3553e12
+
+	annotation PBI_ResultType = Text
+
+/// Part of the file name that identifies the Positive/Negative Stock report
+expression StockFilePattern = "stock" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: 88a08551-5ddc-401e-bad7-c4d60a333ae0
+
+	annotation PBI_ResultType = Text
+
+/// Part of the file name that identifies the Supplier Trade report
+expression SupplierFilePattern = "supplier" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: 5a0d3bf5-6ae2-4d67-8a2f-69b0457af8c6
+
+	annotation PBI_ResultType = Text
+
+/// true = replace retail customer names by a stable pseudonym
+expression MaskCustomerNames = false meta [IsParameterQuery=true, Type="Logical", IsParameterQueryRequired=true]
+	lineageTag: 12f4fb3a-b1a8-4340-a2ae-1fc0a716ef09
+
+	annotation PBI_ResultType = Logical
+
+/// false = Excel only. true = also load web orders from the API
+expression UseApi = false meta [IsParameterQuery=true, Type="Logical", IsParameterQueryRequired=true]
+	lineageTag: cebc2d3e-27dc-4697-8b3a-898ab219fa08
+
+	annotation PBI_ResultType = Logical
+
+/// Analytics endpoint
+expression ApiBaseUrl = "https://api.example.com/v1/orders" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: 6c256737-e3e3-49a4-953d-0eed9f6a9e5f
+
+	annotation PBI_ResultType = Text
+
+/// Analytics API Bearer token (set in Power BI parameters; never commit secrets)
+expression ApiKey = "" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=false]
+	lineageTag: 790522a7-f8e7-4310-af2c-871015532ce2
+
+	annotation PBI_ResultType = Text
+
+/// Records per page (max 1000)
+expression ApiLimit = 1000 meta [IsParameterQuery=true, Type="Number", IsParameterQueryRequired=true]
+	lineageTag: c2cad536-019d-4f90-b8cd-bdf7fbebb38a
+
+	annotation PBI_ResultType = Number
+
+/// Safety cap on pages fetched per refresh
+expression ApiMaxPages = 50 meta [IsParameterQuery=true, Type="Number", IsParameterQueryRequired=true]
+	lineageTag: 608dbc4e-9e9a-4aa8-ba26-390d1395000b
+
+	annotation PBI_ResultType = Number
+
+/// Optional ISO-8601 UTC filter, e.g. 2026-10-01T00:00:00Z
+expression ApiSince = "" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: fa989431-fafb-4a34-8a4c-4cf759082923
+
+	annotation PBI_ResultType = Text
+
+expression fnToDate =
+		(v as any) as nullable date =>
+		let
+		    result =
+		        if v = null then null
+		        else if v is date then v
+		        else if v is datetime then Date.From(v)
+		        else if v is datetimezone then Date.From(v)
+		        else if v is text then
+		            (try Date.FromText(Text.Trim(v), [Format = "dd-MMM-yyyy", Culture = "en-US"])
+		             otherwise try Date.FromText(Text.Trim(v), [Culture = "en-GB"])
+		             otherwise null)
+		        else null
+		in
+		    result
+	lineageTag: e38dde16-b147-4117-b9de-06e59dc69f4b
+
+	annotation PBI_ResultType = Function
+
+expression fnNormName =
+		(t as nullable text) as nullable text =>
+		let
+		    up = if t = null then null else Text.Upper(Text.Trim(t)),
+		    squeezed = if up = null then null else Text.Combine(List.Select(Text.Split(up, " "), each _ <> ""), " "),
+		    result = if squeezed = "" then null else squeezed
+		in
+		    result
+	lineageTag: 4eceebef-d13a-4e26-b088-49a182a8a740
+
+	annotation PBI_ResultType = Function
+
+expression fnCleanProduct =
+		(p as nullable text) as nullable text =>
+		let
+		    base = fnNormName(p),
+		    stripped =
+		        if base = null then null
+		        else List.Accumulate({"(PROVISION)", "(QTY IN KG)", "(IN KG)"}, base, (s, x) => Text.Replace(s, x, "")),
+		    fixedSpelling = if stripped = null then null else Text.Replace(stripped, "PAWDER", "POWDER"),
+		    result = fnNormName(fixedSpelling)
+		in
+		    result
+	lineageTag: 84c65081-bbc0-47a3-b1fb-b8a71fd6a8a4
+
+	annotation PBI_ResultType = Function
+
+expression Product_Map =
+		// OPTIONAL: drop a file whose name contains "product_map" in SourceFolder.
+		// Columns: Raw_Name | Clean_Name | Category   (Category optional but column must exist)
+		// Use it to merge spelling variants and to map Legacy ERP names to the web-store names.
+		let
+		    Files = Table.SelectRows(
+		        Folder.Files(SourceFolder),
+		        each Text.Contains(Text.Lower([Name]), "product_map")
+		            and not Text.StartsWith([Name], "~$")
+		            and List.Contains({".xlsx", ".xls", ".xlsm"}, Text.Lower([Extension]))),
+		    Empty = #table(type table [Raw_Key = text, Clean_Key = text, Category = text], {}),
+		    Loaded =
+		        if Table.RowCount(Files) = 0 then Empty
+		        else
+		            let
+		                Sheet = Excel.Workbook(Files{0}[Content], true, true){0}[Data],
+		                Sel = Table.SelectColumns(Sheet, {"Raw_Name", "Clean_Name", "Category"}, MissingField.UseNull),
+		                Rows = Table.FromRecords(
+		                    Table.TransformRows(Sel, (r) => [
+		                        Raw_Key = fnCleanProduct(if r[Raw_Name] = null then null else Text.From(r[Raw_Name])),
+		                        Clean_Key = fnCleanProduct(if r[Clean_Name] = null then null else Text.From(r[Clean_Name])),
+		                        Category = if r[Category] = null then null else Text.From(r[Category])
+		                    ]),
+		                    type table [Raw_Key = text, Clean_Key = text, Category = text]),
+		                Valid = Table.SelectRows(Rows, each [Raw_Key] <> null and [Clean_Key] <> null)
+		            in
+		                Table.Distinct(Valid, {"Raw_Key"})
+		in
+		    Loaded
+	lineageTag: 4903ab14-0d9e-43a6-84d1-b2d14cf0fd56
+
+	annotation PBI_ResultType = Table
+
+expression ProductMapRec =
+		let
+		    Keys = List.Buffer(Table.Column(Product_Map, "Raw_Key")),
+		    Vals = List.Buffer(Table.Column(Product_Map, "Clean_Key"))
+		in
+		    Record.FromList(Vals, Keys)
+	lineageTag: 213a7074-9824-49b8-9b00-240957510294
+
+	annotation PBI_ResultType = Table
+
+expression fnProductKey =
+		// Canonical product key used by EVERY fact table (sales, purchases, stock, API).
+		(p as nullable text) as nullable text =>
+		let
+		    base = fnCleanProduct(p)
+		in
+		    if base = null then null else Record.FieldOrDefault(ProductMapRec, base, base)
+	lineageTag: 2587d0f3-bfbe-42db-a7de-eb4b75f0221b
+
+	annotation PBI_ResultType = Function
+
+expression fnLoadRegister =
+		// Reads every Legacy ERP "Sale Register" / "Purchase Register" export found in SourceFolder
+		// whose file name contains NamePattern, and returns ONE flat table.
+		//  * finds the header row by the text "Inv.No." (title rows can change)
+		//  * drops the GST-summary / product-totals appendix Legacy ERP adds after the last invoice
+		//  * fills the invoice key down onto every product line
+		//  * if the same invoice appears in several files (overlapping exports) the NEWEST file wins
+		(NamePattern as text, RequiredCols as list) as table =>
+		let
+		    Files = Table.SelectRows(
+		        Folder.Files(SourceFolder),
+		        each Text.Contains(Text.Lower([Name]), Text.Lower(NamePattern))
+		            and not Text.StartsWith([Name], "~$")
+		            and List.Contains({".xlsx", ".xls", ".xlsm"}, Text.Lower([Extension]))),
+		
+		    ExtraCols = {"Row_Idx", "Hdr_Date", "Invoice_Key", "Source_File", "Source_Rank"},
+		
+		    LoadOne = (f as record) as table =>
+		        let
+		            Sheet = Excel.Workbook(f[Content], false, true){0}[Data],
+		            HdrIdx = List.PositionOf(Table.Column(Sheet, "Column1"), "Inv.No."),
+		            Promoted = Table.PromoteHeaders(Table.Skip(Sheet, HdrIdx), [PromoteAllScalars = true]),
+		            Ensured = List.Accumulate(
+		                RequiredCols, Promoted,
+		                (t, c) => if Table.HasColumns(t, c) then t else Table.AddColumn(t, c, each null)),
+		            Idx = Table.AddIndexColumn(Ensured, "Row_Idx", 0, 1, Int64.Type),
+		            Marked = Table.AddColumn(
+		                Idx, "Hdr_Date",
+		                each if [#"Inv.No."] <> null then fnToDate([Date]) else null,
+		                type nullable date),
+		            // Legacy ERP appends a "GST %" summary + product totals after the last invoice. Those rows have an
+		            // Inv.No. cell but no parseable date AND no taxable total (a real invoice always has one).
+		            AppendixRows = Table.SelectRows(
+		                Marked,
+		                each [#"Inv.No."] <> null and [Hdr_Date] = null and [#"Tot. Taxable Amt."] = null)[Row_Idx],
+		            Cutoff = if List.Count(AppendixRows) = 0 then Table.RowCount(Marked) else List.Min(AppendixRows),
+		            Kept = Table.SelectRows(Marked, each [Row_Idx] < Cutoff),
+		            Keyed = Table.AddColumn(
+		                Kept, "Invoice_Key",
+		                each if [#"Inv.No."] <> null then
+		                        Text.From([#"Inv.No."]) & "|"
+		                        & (if [Hdr_Date] = null then "NODATE" else Date.ToText([Hdr_Date], [Format = "yyyy-MM-dd"])) & "|"
+		                        & (fnNormName(if [Party Name] = null then null else Text.From([Party Name])) ?? "")
+		                     else null,
+		                type nullable text),
+		            Filled = Table.FillDown(Keyed, {"Invoice_Key"}),
+		            Tagged = Table.AddColumn(
+		                Table.AddColumn(Filled, "Source_File", each f[Name], type text),
+		                "Source_Rank",
+		                each DateTime.ToText(f[Date modified], [Format = "yyyyMMddHHmmss"]) & "|" & f[Name],
+		                type text)
+		        in
+		            Tagged,
+		
+		    Loaded = List.Transform(Table.ToRecords(Files), LoadOne),
+		    Combined =
+		        if List.Count(Loaded) = 0
+		        then Table.FromRows({}, List.Combine({RequiredCols, ExtraCols}))
+		        else Table.Combine(Loaded),
+		
+		    WithKey = Table.SelectRows(Combined, each [Invoice_Key] <> null),
+		    Latest = Table.Group(WithKey, {"Invoice_Key"}, {{"Max_Rank", each List.Max([Source_Rank]), type nullable text}}),
+		    Joined = Table.NestedJoin(WithKey, {"Invoice_Key", "Source_Rank"}, Latest, {"Invoice_Key", "Max_Rank"}, "L", JoinKind.Inner),
+		    Result = Table.RemoveColumns(Joined, {"L"})
+		in
+		    Result
+	lineageTag: 278d4cae-3013-45c8-a16a-e945a767e5cd
+
+	annotation PBI_ResultType = Function
+
+expression Stg_Sales =
+		// Raw Legacy ERP Sale Register(s): invoice rows AND product-line rows, keyed by Invoice_Key.
+		fnLoadRegister(
+		    SalesFilePattern,
+		    {"Inv.No.", "Date", "Party Name", "State Name", "GSTIN", "Rate Incl. Tax",
+		     "Tot. Taxable Amt.", "Tot. IGST", "Tot. CGST", "Tot. SGST", "Other", "Pkg.Chg.", "Del.Chg.", "Net Amount",
+		     "HSC/SAC", "Product", "Qty", "UOM", "GSt%", "Taxable Amt", "IGST", "CGST", "SGST"})
+	lineageTag: 3802413e-3744-4cb1-b3b7-8bee621707d1
+
+	annotation PBI_ResultType = Table
+
+expression Stg_SalesLines =
+		let
+		    Lines = Table.SelectRows(Stg_Sales, each [Product] <> null),
+		    Num = (v) => try Number.From(v) otherwise null,
+		    N = Table.TransformColumns(
+		        Lines,
+		        {{"Qty", Num, type nullable number}, {"Taxable Amt", Num, type nullable number},
+		         {"IGST", Num, type nullable number}, {"CGST", Num, type nullable number},
+		         {"SGST", Num, type nullable number}, {"GSt%", Num, type nullable number}}),
+		    Shaped = Table.FromRecords(
+		        Table.TransformRows(N, (r) => [
+		            Invoice_Key = r[Invoice_Key],
+		            Product_Raw = Text.From(r[Product]),
+		            Product_Key = fnProductKey(Text.From(r[Product])),
+		            UOM = if r[UOM] = null then null else Text.From(r[UOM]),
+		            Qty = r[Qty],
+		            GST_Pct = r[#"GSt%"],
+		            Taxable_Amount = r[#"Taxable Amt"],
+		            Tax_Amount = (r[IGST] ?? 0) + (r[CGST] ?? 0) + (r[SGST] ?? 0),
+		            Gross_Amount = (r[#"Taxable Amt"] ?? 0) + (r[IGST] ?? 0) + (r[CGST] ?? 0) + (r[SGST] ?? 0),
+		            Weight_Grams = if Text.Lower(Text.From(r[UOM] ?? "")) = "kg" then (r[Qty] ?? 0) * 1000 else 0,
+		            Unit_Price = if (r[Qty] ?? 0) > 0 then (r[#"Taxable Amt"] ?? 0) / r[Qty] else null,
+		            Source_File = r[Source_File]
+		        ]),
+		        type table [Invoice_Key = text, Product_Raw = text, Product_Key = nullable text, UOM = nullable text,
+		                    Qty = nullable number, GST_Pct = nullable number, Taxable_Amount = nullable number,
+		                    Tax_Amount = number, Gross_Amount = number, Weight_Grams = number,
+		                    Unit_Price = nullable number, Source_File = text])
+		in
+		    Shaped
+	lineageTag: 5fd7284d-7099-4c4e-b3bc-b788add4769b
+
+	annotation PBI_ResultType = Table
+
+expression Orders_Offline =
+		// One row per Legacy ERP sales invoice, in the unified Fact_Orders shape.
+		// NOTE: Net_Amount is the BILLED amount from the invoice header. Product lines are at list price
+		// (before the counter discount), so Line_Gross_Amount >= Net_Amount.
+		let
+		    Num = (v) => try Number.From(v) otherwise null,
+		    Mask = (n as text) as text =>
+		        "Customer-" & Text.PadStart(
+		            Text.From(List.Accumulate(Text.ToList(Text.Upper(n)), 7,
+		                (s, c) => Number.Mod(s * 31 + Character.ToNumber(c), 100003))),
+		            5, "0"),
+		    Hdr = Table.SelectRows(Stg_Sales, each [#"Inv.No."] <> null),
+		    Agg = Table.Group(
+		        Stg_SalesLines, {"Invoice_Key"},
+		        {{"Line_Gross_Amount", each List.Sum([Gross_Amount]), type nullable number},
+		         {"Weight_Grams", each List.Sum([Weight_Grams]), type nullable number}}),
+		    Joined = Table.NestedJoin(Hdr, {"Invoice_Key"}, Agg, {"Invoice_Key"}, "Agg", JoinKind.LeftOuter),
+		    Expanded = Table.ExpandTableColumn(Joined, "Agg", {"Line_Gross_Amount", "Weight_Grams"}),
+		    Shaped = Table.FromRecords(
+		        Table.TransformRows(Expanded, (r) =>
+		            let
+		                gstin = Text.Trim(Text.From(r[GSTIN] ?? "")),
+		                isB2B = gstin <> "",
+		                party = Text.Trim(Text.From(r[#"Party Name"] ?? "Unknown"))
+		            in [
+		                Order_Key = "ERP|" & r[Invoice_Key],
+		                Order_Code = Text.From(r[#"Inv.No."]),
+		                Order_Date = r[Hdr_Date],
+		                Channel = "Offline Retail Storefront",
+		                Customer_Label = if MaskCustomerNames and not isB2B then Mask(party) else party,
+		                Buyer_Type = if isB2B then "B2B (GST registered)" else "Retail / Walk-in",
+		                Status = "Billed",
+		                Payment_Method = "Counter (Legacy ERP)",
+		                Total_Weight_Grams = r[Weight_Grams] ?? 0,
+		                Taxable_Amount = Num(r[#"Tot. Taxable Amt."]),
+		                Tax_Amount = (Num(r[#"Tot. IGST"]) ?? 0) + (Num(r[#"Tot. CGST"]) ?? 0) + (Num(r[#"Tot. SGST"]) ?? 0),
+		                Delivery_Fee = Num(r[#"Del.Chg."]) ?? 0,
+		                Net_Amount = Num(r[#"Net Amount"]),
+		                Line_Gross_Amount = r[Line_Gross_Amount] ?? 0,
+		                Source_File = r[Source_File]
+		            ]),
+		        type table [Order_Key = text, Order_Code = text, Order_Date = nullable date, Channel = text,
+		                    Customer_Label = text, Buyer_Type = text, Status = text, Payment_Method = text,
+		                    Total_Weight_Grams = number, Taxable_Amount = nullable number, Tax_Amount = number,
+		                    Delivery_Fee = number, Net_Amount = nullable number, Line_Gross_Amount = number,
+		                    Source_File = text])
+		in
+		    Shaped
+	lineageTag: 29b6e67f-f1e2-4f21-8a4c-a7da03d3dbfe
+
+	annotation PBI_ResultType = Table
+
+expression Items_Offline =
+		// One row per product line of an Legacy ERP sales invoice, in the unified Fact_OrderItems shape.
+		// Net_Amount = line list-price share of the invoice's BILLED amount, so lines add up to the header.
+		let
+		    Ord = Table.RenameColumns(
+		        Table.SelectColumns(Orders_Offline, {"Order_Key", "Net_Amount", "Line_Gross_Amount"}),
+		        {{"Net_Amount", "Ord_Net"}, {"Line_Gross_Amount", "Ord_Gross"}}),
+		    WithKey = Table.AddColumn(Stg_SalesLines, "Order_Key", each "ERP|" & [Invoice_Key], type text),
+		    Joined = Table.NestedJoin(WithKey, {"Order_Key"}, Ord, {"Order_Key"}, "O", JoinKind.LeftOuter),
+		    Expanded = Table.ExpandTableColumn(Joined, "O", {"Ord_Net", "Ord_Gross"}),
+		    Indexed = Table.AddIndexColumn(Expanded, "Line_No", 1, 1, Int64.Type),
+		    Shaped = Table.FromRecords(
+		        Table.TransformRows(Indexed, (r) => [
+		            Order_Key = r[Order_Key],
+		            Line_No = r[Line_No],
+		            Product_Key = r[Product_Key],
+		            Product_Raw = r[Product_Raw],
+		            Weight_Tier = "Loose (per kg)",
+		            UOM = r[UOM],
+		            Quantity = r[Qty],
+		            Weight_Grams = r[Weight_Grams],
+		            Unit_Price = r[Unit_Price],
+		            GST_Pct = r[GST_Pct],
+		            Taxable_Amount = r[Taxable_Amount],
+		            Tax_Amount = r[Tax_Amount],
+		            Gross_Amount = r[Gross_Amount],
+		            Net_Amount = if (r[Ord_Gross] ?? 0) = 0 then 0 else r[Gross_Amount] * (r[Ord_Net] ?? 0) / r[Ord_Gross]
+		        ]),
+		        type table [Order_Key = text, Line_No = Int64.Type, Product_Key = nullable text, Product_Raw = text,
+		                    Weight_Tier = text, UOM = nullable text, Quantity = nullable number, Weight_Grams = number,
+		                    Unit_Price = nullable number, GST_Pct = nullable number, Taxable_Amount = nullable number,
+		                    Tax_Amount = number, Gross_Amount = number, Net_Amount = nullable number])
+		in
+		    Shaped
+	lineageTag: 9dd092d6-3893-41fa-bd71-708d3d6c3fea
+
+	annotation PBI_ResultType = Table
+
+expression Stg_Purchase =
+		fnLoadRegister(
+		    PurchaseFilePattern,
+		    {"Inv.No.", "Date", "Party Name", "State Name", "GSTIN",
+		     "Tot. Basic Amt.", "Discount", "PACKING", "APMC", "Tot. Taxable Amt.",
+		     "Tot. IGST", "Tot. CGST", "Tot. SGST", "Other", "Net Amt",
+		     "HSC/SAC", "Product", "Qty", "UOM", "GSt%", "Taxable Amt", "IGST", "CGST", "SGST"})
+	lineageTag: b702e0da-2fa5-4de6-967f-7ec813f4bc03
+
+	annotation PBI_ResultType = Table
+
+expression Supplier_Trade =
+		// Legacy ERP "Supplier GSTIN/PAN wise Trade report" (file name contains SupplierFilePattern).
+		// Staging only: feeds Dim_Supplier.Reported_Trade_Amount for reconciliation with purchases.
+		let
+		    Files = Table.SelectRows(
+		        Folder.Files(SourceFolder),
+		        each Text.Contains(Text.Lower([Name]), Text.Lower(SupplierFilePattern))
+		            and not Text.StartsWith([Name], "~$")
+		            and List.Contains({".xlsx", ".xls", ".xlsm"}, Text.Lower([Extension]))),
+		    EmptyType = type table [Supplier_Key = text, GSTIN = nullable text, Address = nullable text,
+		                            State = nullable text, Reported_Trade_Amount = number],
+		    LoadOne = (f as record) as table =>
+		        let
+		            Sheet = Excel.Workbook(f[Content], false, true){0}[Data],
+		            Idx = Table.AddIndexColumn(Sheet, "#i", 0, 1, Int64.Type),
+		            HdrRows = Table.SelectRows(Idx, each List.Contains(Record.FieldValues(_), "Party Name")),
+		            HdrI = if Table.RowCount(HdrRows) = 0 then null else HdrRows{0}[#"#i"],
+		            Body = Table.PromoteHeaders(
+		                Table.Skip(Table.RemoveColumns(Idx, {"#i"}), HdrI), [PromoteAllScalars = true]),
+		            WithG = Table.AddColumn(
+		                Body, "GSTIN_Hdr",
+		                each List.First(List.Select(Record.FieldValues(_), each _ is text and Text.StartsWith(_, "GSTIN:")), null)),
+		            Filled = Table.FillDown(WithG, {"GSTIN_Hdr"}),
+		            Parties = Table.SelectRows(
+		                Filled,
+		                each [Party Name] <> null and not Text.StartsWith(Text.From([Party Name]), "Page ")
+		                     and not Text.StartsWith(Text.From([Party Name]), "GSTIN:")),
+		            Shaped = Table.FromRecords(
+		                Table.TransformRows(Parties, (r) => [
+		                    Supplier_Key = fnNormName(Text.From(r[Party Name])),
+		                    GSTIN = if r[GSTIN_Hdr] = null then null else Text.Trim(Text.AfterDelimiter(r[GSTIN_Hdr], "GSTIN:")),
+		                    Address = if r[Address] = null then null else Text.Trim(Text.From(r[Address])),
+		                    State = if r[State] = null then null else Text.Trim(Text.From(r[State])),
+		                    Reported_Trade_Amount = try Number.FromText(Text.Replace(Text.From(r[Trade Amount]), ",", ""), "en-US") otherwise null
+		                ]),
+		                type table [Supplier_Key = text, GSTIN = nullable text, Address = nullable text,
+		                            State = nullable text, Reported_Trade_Amount = nullable number])
+		        in
+		            Table.SelectRows(Shaped, each [Reported_Trade_Amount] <> null),
+		    Loaded = List.Transform(Table.ToRecords(Files), LoadOne),
+		    Combined = if List.Count(Loaded) = 0 then #table(EmptyType, {}) else Table.Combine(Loaded),
+		    // the report lists a party once per GSTIN group; remove exact repeats before summing
+		    Distinct = Table.Distinct(Combined, {"Supplier_Key", "Address", "Reported_Trade_Amount"}),
+		    PerSupplier = Table.Group(
+		        Distinct, {"Supplier_Key"},
+		        {{"GSTIN", each List.First(List.RemoveNulls([GSTIN]), null), type nullable text},
+		         {"Address", each List.First(List.RemoveNulls([Address]), null), type nullable text},
+		         {"State", each List.First(List.RemoveNulls([State]), null), type nullable text},
+		         {"Reported_Trade_Amount", each List.Sum([Reported_Trade_Amount]), type number}})
+		in
+		    PerSupplier
+	lineageTag: 0bbe7d52-3e19-471a-bf00-52874cb8b069
+
+	annotation PBI_ResultType = Table
+
+expression fnApiPage =
+		// One call to /api/orders (cursor pagination with after_id, optional since=).
+		// Authenticated via HTTP Bearer token in the Authorization request header.
+		// Power BI Desktop Data Source Credential for ApiBaseUrl MUST be set to "Anonymous".
+		(afterId as number) as record =>
+		let
+		    BaseQuery = [limit = Text.From(ApiLimit), after_id = Text.From(afterId)],
+		    Query = if ApiSince <> null and Text.Length(Text.Trim(ApiSince)) > 0 and Text.Lower(Text.Trim(ApiSince)) <> "none" then Record.AddField(BaseQuery, "since", Text.Trim(ApiSince)) else BaseQuery,
+		    AuthHeaders = if ApiKey <> null and Text.Length(Text.Trim(ApiKey)) > 0
+		                  then [Authorization = "Bearer " & Text.Trim(ApiKey), Accept = "application/json", #"User-Agent" = "PowerBI-Client/1.0"]
+		                  else [Accept = "application/json", #"User-Agent" = "PowerBI-Client/1.0"],
+		    Raw = Web.Contents(
+		        ApiBaseUrl,
+		        [Query = Query,
+		         Headers = AuthHeaders,
+		         ManualStatusHandling = {400, 401, 403, 404, 429, 500, 502, 503}]),
+		    Status = Value.Metadata(Raw)[Response.Status],
+		    Body = if Status = 200 then Json.Document(Raw)
+		           else if Status = 401 then error Error.Record("Storefront API", "HTTP 401: Invalid or missing Bearer token. Enter your token into the ApiKey parameter and set Data Source Credential to Anonymous.", null)
+		           else error Error.Record("Storefront API", "API returned HTTP " & Text.From(Status) & " - check ApiKey / ApiBaseUrl", null)
+		in
+		    Body
+	lineageTag: 04ae384d-c58f-4aa2-b505-810df734cb18
+
+	annotation PBI_ResultType = Function
+
+expression Api_Pages =
+		// All pages of the API response, followed via next_after_id. Empty list when UseApi = false.
+		let
+		    Pages =
+		        if not UseApi then {}
+		        else List.Generate(
+		            () => [n = 1, page = fnApiPage(0)],
+		            each [page] <> null and [n] <= ApiMaxPages,
+		            each [n = [n] + 1,
+		                  page = let nx = Record.FieldOrDefault([page], "next_after_id", null)
+		                         in if nx = null then null else fnApiPage(nx)],
+		            each [page])
+		in
+		    Pages
+	lineageTag: ee83c8fe-1aab-424d-9b41-7244bc35da56
+
+	annotation PBI_ResultType = Table
+
+expression Orders_Api =
+		// Orders from the live web store, in the unified Fact_Orders shape (empty while UseApi = false).
+		let
+		    Cols = {"id", "order_code", "created_at", "status", "payment_method", "total_weight_grams",
+		            "subtotal", "delivery_fee", "grand_total"},
+		    OutType = type table [Order_Key = text, Order_Code = text, Order_Date = nullable date, Channel = text,
+		                          Customer_Label = text, Buyer_Type = text, Status = text, Payment_Method = text,
+		                          Total_Weight_Grams = number, Taxable_Amount = nullable number, Tax_Amount = number,
+		                          Delivery_Fee = number, Net_Amount = nullable number, Line_Gross_Amount = number,
+		                          Source_File = text],
+		    Records = List.Combine(List.Transform(Api_Pages, each Record.FieldOrDefault(_, "records", {}))),
+		    Result =
+		        if List.Count(Records) = 0 then #table(OutType, {})
+		        else Table.FromRecords(
+		            List.Transform(Records, (rec) =>
+		                let
+		                    r = Record.SelectFields(rec, Cols, MissingField.UseNull),
+		                    istDate = Date.From(DateTimeZone.RemoveZone(DateTimeZone.SwitchZone(DateTimeZone.FromText(r[created_at]), 5, 30)))
+		                in [
+		                    Order_Key = "WEB|" & Text.From(r[order_code]),
+		                    Order_Code = Text.From(r[order_code]),
+		                    Order_Date = istDate,
+		                    Channel = "Online Web Storefront",
+		                    Customer_Label = "Web customer",
+		                    Buyer_Type = "Retail / Web",
+		                    Status = Text.From(r[status] ?? "Unknown"),
+		                    Payment_Method = Text.From(r[payment_method] ?? "Unknown"),
+		                    Total_Weight_Grams = Number.From(r[total_weight_grams] ?? 0),
+		                    Taxable_Amount = Number.From(r[subtotal]),
+		                    Tax_Amount = 0,
+		                    Delivery_Fee = Number.From(r[delivery_fee] ?? 0),
+		                    Net_Amount = Number.From(r[grand_total]),
+		                    Line_Gross_Amount = Number.From(r[subtotal] ?? 0),
+		                    Source_File = "API /api/orders"
+		                ]),
+		            OutType)
+		in
+		    Result
+	lineageTag: 33ea96f0-7b93-43d0-b7f2-a30dfc4fd058
+
+	annotation PBI_ResultType = Table
+
+expression Items_Api =
+		// Product lines from the API's pre-flattened order_items array (empty while UseApi = false).
+		let
+		    Cols = {"order_code", "product_id", "name", "weight_tier", "unit_price", "quantity", "line_total", "weight_grams"},
+		    OutType = type table [Order_Key = text, Line_No = Int64.Type, Product_Key = nullable text, Product_Raw = text,
+		                          Weight_Tier = text, UOM = nullable text, Quantity = nullable number, Weight_Grams = number,
+		                          Unit_Price = nullable number, GST_Pct = nullable number, Taxable_Amount = nullable number,
+		                          Tax_Amount = number, Gross_Amount = number, Net_Amount = nullable number],
+		    Items = List.Combine(List.Transform(Api_Pages, each Record.FieldOrDefault(_, "order_items", {}))),
+		    Result =
+		        if List.Count(Items) = 0 then #table(OutType, {})
+		        else
+		            let
+		                Rows = List.Transform(Items, (it) =>
+		                    let r = Record.SelectFields(it, Cols, MissingField.UseNull)
+		                    in [
+		                        Order_Key = "WEB|" & Text.From(r[order_code]),
+		                        Product_Key = fnProductKey(Text.From(r[name])),
+		                        Product_Raw = Text.From(r[name]),
+		                        Weight_Tier = Text.From(r[weight_tier] ?? "n/a"),
+		                        UOM = "pack",
+		                        Quantity = Number.From(r[quantity]),
+		                        Weight_Grams = Number.From(r[weight_grams] ?? 0),
+		                        Unit_Price = Number.From(r[unit_price]),
+		                        GST_Pct = null,
+		                        Taxable_Amount = Number.From(r[line_total]),
+		                        Tax_Amount = 0,
+		                        Gross_Amount = Number.From(r[line_total] ?? 0),
+		                        Net_Amount = Number.From(r[line_total])
+		                    ]),
+		                T = Table.FromRecords(Rows),
+		                Indexed = Table.AddIndexColumn(T, "Line_No", 1, 1, Int64.Type)
+		            in
+		                Table.TransformColumnTypes(
+		                    Indexed,
+		                    {{"Order_Key", type text}, {"Product_Raw", type text}, {"Weight_Tier", type text}, {"UOM", type text},
+		                     {"Quantity", type number}, {"Weight_Grams", type number}, {"Unit_Price", type number},
+		                     {"GST_Pct", type number}, {"Taxable_Amount", type number}, {"Tax_Amount", type number},
+		                     {"Gross_Amount", type number}, {"Net_Amount", type number}})
+		in
+		    Result
+	lineageTag: cbb9d594-90eb-4bf0-b574-53f37de29c79
+
+	annotation PBI_ResultType = Table
+

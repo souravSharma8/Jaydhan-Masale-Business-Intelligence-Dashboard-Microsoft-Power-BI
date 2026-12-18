@@ -1,0 +1,25 @@
+model Model
+	culture: en-US
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	discourageImplicitMeasures
+	sourceQueryCulture: en-US
+	dataAccessOptions
+		legacyRedirects
+		returnErrorValuesAsNull
+
+annotation PBI_ProTooling = ["DevMode","DaxQueryView_Desktop"]
+
+annotation PBI_QueryOrder = ["Dim_Date","Dim_Channel","Dim_Products","Dim_Supplier","Fact_Orders","Fact_OrderItems","Fact_Purchases","Fact_PurchaseLines","Fact_Stock","Basket_Product","_Measures","SourceFolder","SalesFilePattern","PurchaseFilePattern","StockFilePattern","SupplierFilePattern","MaskCustomerNames","UseApi","ApiBaseUrl","ApiKey","ApiLimit","ApiMaxPages","ApiSince","fnToDate","fnNormName","fnCleanProduct","Product_Map","ProductMapRec","fnProductKey","fnLoadRegister","Stg_Sales","Stg_SalesLines","Orders_Offline","Items_Offline","Stg_Purchase","Supplier_Trade","fnApiPage","Api_Pages","Orders_Api","Items_Api"]
+
+ref table Dim_Date
+ref table Dim_Channel
+ref table Dim_Products
+ref table Dim_Supplier
+ref table Fact_Orders
+ref table Fact_OrderItems
+ref table Fact_Purchases
+ref table Fact_PurchaseLines
+ref table Fact_Stock
+ref table Basket_Product
+ref table _Measures
+

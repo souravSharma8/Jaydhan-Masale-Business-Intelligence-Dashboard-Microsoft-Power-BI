@@ -1,0 +1,221 @@
+// All measures live on table _Measures. Paste each via Modeling > New measure if needed.
+
+
+// ===== 1 Sales =====
+[Total Revenue] =
+    SUM(Fact_Orders[Net_Amount])
+
+[Total Orders] =
+    DISTINCTCOUNT(Fact_Orders[Order_Key])
+
+[Average Order Value (AOV)] =
+    DIVIDE([Total Revenue], [Total Orders])
+
+[Total Spices Sold (kg)] =
+    DIVIDE(SUM(Fact_Orders[Total_Weight_Grams]), 1000)
+
+[Revenue per kg] =
+    DIVIDE([Total Revenue], [Total Spices Sold (kg)])
+
+[Taxable Revenue] =
+    SUM(Fact_Orders[Taxable_Amount])
+
+[GST Collected] =
+    SUM(Fact_Orders[Tax_Amount])
+
+[Gross Billed Before Discount] =
+    SUM(Fact_Orders[Line_Gross_Amount])
+
+[Implied Discount] =
+    [Gross Billed Before Discount] - (SUM(Fact_Orders[Net_Amount]) - SUM(Fact_Orders[Delivery_Fee]))
+
+[Implied Discount %] =
+    DIVIDE([Implied Discount], [Gross Billed Before Discount])
+
+[Last Order Date] =
+    MAX(Fact_Orders[Order_Date])
+
+
+// ===== 2 Time =====
+[Revenue MTD] =
+    TOTALMTD([Total Revenue], Dim_Date[Date])
+
+[Revenue FY YTD] =
+    TOTALYTD([Total Revenue], Dim_Date[Date], "03-31")
+
+[Revenue Previous Month] =
+    CALCULATE([Total Revenue], DATEADD(Dim_Date[Date], -1, MONTH))
+
+[Revenue MoM %] =
+    VAR prev = [Revenue Previous Month]
+    RETURN IF(ISBLANK(prev), BLANK(), DIVIDE([Total Revenue] - prev, prev))
+
+[Revenue 3-Month Moving Avg] =
+    DIVIDE(CALCULATE([Total Revenue], DATESINPERIOD(Dim_Date[Date], MAX(Dim_Date[Date]), -3, MONTH)), 3)
+
+
+// ===== 3 Channels =====
+[Online Revenue] =
+    CALCULATE([Total Revenue], Fact_Orders[Channel] = "Online Web Storefront")
+
+[Counter Revenue] =
+    CALCULATE([Total Revenue], Fact_Orders[Channel] = "Offline Retail Storefront")
+
+[Online Share %] =
+    DIVIDE([Online Revenue], [Total Revenue])
+
+[Online Orders] =
+    CALCULATE([Total Orders], Fact_Orders[Channel] = "Online Web Storefront")
+
+[Counter Orders] =
+    CALCULATE([Total Orders], Fact_Orders[Channel] = "Offline Retail Storefront")
+
+[B2B Revenue Share %] =
+    DIVIDE(CALCULATE([Total Revenue], Fact_Orders[Buyer_Type] = "B2B (GST registered)"), [Total Revenue])
+
+[Unique Customer Labels] =
+    DISTINCTCOUNT(Fact_Orders[Customer_Label])
+
+[Top Customer Share %] =
+    VAR t = ADDCOLUMNS(VALUES(Fact_Orders[Customer_Label]), "Rev", [Total Revenue])
+    RETURN DIVIDE(MAXX(t, [Rev]), [Total Revenue])
+
+[Top 5 Customers Share %] =
+    VAR t = ADDCOLUMNS(VALUES(Fact_Orders[Customer_Label]), "Rev", [Total Revenue])
+    RETURN DIVIDE(SUMX(TOPN(5, t, [Rev], DESC), [Rev]), [Total Revenue])
+
+[Data Source Status] =
+    IF([Online Orders] = 0, "Excel only (API off / no web orders)", "Excel + Live API")
+
+
+// ===== 4 Delivery rule (online) =====
+[Free Delivery Qualifying Orders] =
+    CALCULATE([Total Orders], Fact_Orders[Channel] = "Online Web Storefront", Fact_Orders[Total_Weight_Grams] >= 2000)
+
+[Orders Below 2 kg (Rs 40 fee)] =
+    CALCULATE([Total Orders], Fact_Orders[Channel] = "Online Web Storefront", Fact_Orders[Total_Weight_Grams] < 2000)
+
+[Free Delivery Adoption Rate (%)] =
+    DIVIDE([Free Delivery Qualifying Orders], [Online Orders])
+
+[Delivery Fees Collected] =
+    CALCULATE(SUM(Fact_Orders[Delivery_Fee]), Fact_Orders[Channel] = "Online Web Storefront")
+
+[Avg Online Basket Weight (kg)] =
+    DIVIDE(CALCULATE(SUM(Fact_Orders[Total_Weight_Grams]), Fact_Orders[Channel] = "Online Web Storefront"), 1000 * [Online Orders])
+
+[Online Orders Within 500 g of Free Delivery] =
+    CALCULATE([Total Orders], Fact_Orders[Channel] = "Online Web Storefront", Fact_Orders[Total_Weight_Grams] >= 1500, Fact_Orders[Total_Weight_Grams] < 2000)
+
+
+// ===== 5 Pack size (online) =====
+[Bulk 1kg Quantity Sold] =
+    CALCULATE(SUM(Fact_OrderItems[Quantity]), Fact_OrderItems[Weight_Tier] = "1000g")
+
+[Trial 100g Quantity Sold] =
+    CALCULATE(SUM(Fact_OrderItems[Quantity]), Fact_OrderItems[Weight_Tier] = "100g")
+
+[Bulk Pack Preference Ratio (%)] =
+    DIVIDE([Bulk 1kg Quantity Sold], [Bulk 1kg Quantity Sold] + [Trial 100g Quantity Sold])
+
+
+// ===== 6 Products =====
+[Product Revenue] =
+    SUM(Fact_OrderItems[Net_Amount])
+
+[Product Quantity (kg)] =
+    DIVIDE(SUM(Fact_OrderItems[Weight_Grams]), 1000)
+
+[Products Sold] =
+    DISTINCTCOUNT(Fact_OrderItems[Product_Key])
+
+[Product Revenue Rank] =
+    IF(ISBLANK([Product Revenue]), BLANK(), RANKX(ALLSELECTED(Dim_Products[Product_Key]), [Product Revenue], , DESC, Dense))
+
+[Pareto Cumulative %] =
+    VAR cur = [Product Revenue]
+    VAR tbl = ALLSELECTED(Dim_Products[Product_Key])
+    VAR cumul = SUMX(FILTER(tbl, [Product Revenue] >= cur), [Product Revenue])
+    VAR total = SUMX(tbl, [Product Revenue])
+    RETURN IF(ISBLANK(cur), BLANK(), DIVIDE(cumul, total))
+
+[Pareto Class] =
+    VAR p = [Pareto Cumulative %]
+    RETURN IF(ISBLANK(p), BLANK(), IF(p <= 0.8, "A (top 80% of revenue)", IF(p <= 0.95, "B (next 15%)", "C (tail)")))
+
+
+// ===== 7 Basket =====
+[Orders Containing Product] =
+    CALCULATE(DISTINCTCOUNT(Fact_OrderItems[Order_Key]))
+
+[Orders With Both Products] =
+    VAR a = SELECTEDVALUE(Dim_Products[Product_Key])
+    VAR b = SELECTEDVALUE(Basket_Product[Product_Key])
+    VAR ordersA = CALCULATETABLE(VALUES(Fact_OrderItems[Order_Key]), Fact_OrderItems[Product_Key] = a)
+    VAR ordersB = CALCULATETABLE(VALUES(Fact_OrderItems[Order_Key]), Fact_OrderItems[Product_Key] = b, REMOVEFILTERS(Dim_Products))
+    RETURN IF(ISBLANK(a) || ISBLANK(b) || a = b, BLANK(), COUNTROWS(INTERSECT(ordersA, ordersB)))
+
+[Basket Confidence %] =
+    DIVIDE([Orders With Both Products], [Orders Containing Product])
+
+
+// ===== 8 Purchases =====
+[Total Purchases] =
+    SUM(Fact_Purchases[Net_Amount])
+
+[Purchase Taxable] =
+    SUM(Fact_Purchases[Taxable_Amount])
+
+[Purchase Invoices] =
+    DISTINCTCOUNT(Fact_Purchases[Purchase_Key])
+
+[Active Suppliers] =
+    DISTINCTCOUNT(Fact_Purchases[Supplier_Key])
+
+[APMC and Packing Charges] =
+    SUM(Fact_Purchases[APMC_Fee]) + SUM(Fact_Purchases[Packing])
+
+[Top Supplier Share %] =
+    VAR t = ADDCOLUMNS(VALUES(Fact_Purchases[Supplier_Key]), "Amt", [Total Purchases])
+    RETURN DIVIDE(MAXX(t, [Amt]), [Total Purchases])
+
+[Sales minus Purchases (cash margin)] =
+    [Taxable Revenue] - [Purchase Taxable]
+
+[Sales minus Purchases %] =
+    DIVIDE([Sales minus Purchases (cash margin)], [Taxable Revenue])
+
+[Supplier Report Total] =
+    SUM(Dim_Supplier[Reported_Trade_Amount])
+
+[Supplier Report vs Register Gap] =
+    [Supplier Report Total] - [Total Purchases]
+
+
+// ===== 9 Stock =====
+[Latest Stock Date] =
+    MAX(Fact_Stock[As_Of_Date])
+
+[Stock Qty (kg)] =
+    VAR d = MAX(Fact_Stock[As_Of_Date])
+    RETURN CALCULATE(SUM(Fact_Stock[Qty_Kg]), Fact_Stock[As_Of_Date] = d)
+
+[Positive Stock (kg)] =
+    VAR d = MAX(Fact_Stock[As_Of_Date])
+    RETURN CALCULATE(SUM(Fact_Stock[Qty_Kg]), Fact_Stock[As_Of_Date] = d, Fact_Stock[Stock_Status] = "Positive")
+
+[Negative Stock (kg)] =
+    VAR d = MAX(Fact_Stock[As_Of_Date])
+    RETURN CALCULATE(SUM(Fact_Stock[Qty_Kg]), Fact_Stock[As_Of_Date] = d, Fact_Stock[Stock_Status] = "Negative")
+
+[Negative Stock Items] =
+    VAR d = MAX(Fact_Stock[As_Of_Date])
+    RETURN CALCULATE(COUNTROWS(Fact_Stock), Fact_Stock[As_Of_Date] = d, Fact_Stock[Stock_Status] = "Negative")
+
+[Stock Items Tracked] =
+    VAR d = MAX(Fact_Stock[As_Of_Date])
+    RETURN CALCULATE(COUNTROWS(Fact_Stock), Fact_Stock[As_Of_Date] = d)
+
+[Negative Stock Items %] =
+    DIVIDE([Negative Stock Items], [Stock Items Tracked])
+

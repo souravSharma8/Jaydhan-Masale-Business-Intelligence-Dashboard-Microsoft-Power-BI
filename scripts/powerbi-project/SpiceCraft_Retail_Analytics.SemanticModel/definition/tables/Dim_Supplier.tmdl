@@ -1,0 +1,70 @@
+table Dim_Supplier
+	lineageTag: c3a34a9d-b497-4c7b-9139-b35938726e13
+
+	column Supplier_Key
+		dataType: string
+		lineageTag: e4eeb079-2e98-4030-9a2a-cfb51bd01297
+		summarizeBy: none
+		sourceColumn: Supplier_Key
+
+	column Supplier_Name
+		dataType: string
+		lineageTag: 13743c72-992d-410b-b715-46a325399a27
+		summarizeBy: none
+		sourceColumn: Supplier_Name
+
+	column GSTIN
+		dataType: string
+		lineageTag: 9bca39c8-ed0a-4a03-b937-359b6584faa4
+		summarizeBy: none
+		sourceColumn: GSTIN
+
+	column Address
+		dataType: string
+		lineageTag: 070334fc-126e-4e40-8379-bf1f5e3f1a6c
+		summarizeBy: none
+		sourceColumn: Address
+
+	column State
+		dataType: string
+		lineageTag: 681b389f-9dde-41d9-be2a-21b3aea0d477
+		summarizeBy: none
+		sourceColumn: State
+
+	column Reported_Trade_Amount
+		dataType: double
+		lineageTag: 766acf0a-5549-4237-9655-66a3843363be
+		summarizeBy: sum
+		sourceColumn: Reported_Trade_Amount
+
+	partition Dim_Supplier = m
+		mode: import
+		source =
+				let
+				    Keys = Table.Distinct(
+				        Table.Combine({
+				            Table.SelectColumns(Fact_Purchases, {"Supplier_Key"}),
+				            Table.SelectColumns(Supplier_Trade, {"Supplier_Key"})})),
+				    FromPurchases = Table.Distinct(
+				        Table.SelectRows(Table.SelectColumns(Fact_Purchases, {"Supplier_Key", "Supplier_GSTIN"}), each [Supplier_GSTIN] <> ""),
+				        {"Supplier_Key"}),
+				    J1 = Table.NestedJoin(Keys, {"Supplier_Key"}, FromPurchases, {"Supplier_Key"}, "P", JoinKind.LeftOuter),
+				    E1 = Table.ExpandTableColumn(J1, "P", {"Supplier_GSTIN"}),
+				    J2 = Table.NestedJoin(E1, {"Supplier_Key"}, Supplier_Trade, {"Supplier_Key"}, "S", JoinKind.LeftOuter),
+				    E2 = Table.ExpandTableColumn(J2, "S", {"GSTIN", "Address", "State", "Reported_Trade_Amount"}),
+				    Shaped = Table.FromRecords(
+				        Table.TransformRows(E2, (r) => [
+				            Supplier_Key = r[Supplier_Key],
+				            Supplier_Name = Text.Proper(r[Supplier_Key]),
+				            GSTIN = if (r[Supplier_GSTIN] ?? "") <> "" then r[Supplier_GSTIN] else r[GSTIN],
+				            Address = r[Address],
+				            State = r[State],
+				            Reported_Trade_Amount = r[Reported_Trade_Amount] ?? 0
+				        ]),
+				        type table [Supplier_Key = text, Supplier_Name = text, GSTIN = nullable text, Address = nullable text,
+				                    State = nullable text, Reported_Trade_Amount = number])
+				in
+				    Shaped
+
+	annotation PBI_ResultType = Table
+

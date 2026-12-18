@@ -1,0 +1,349 @@
+table _Measures
+	lineageTag: 35100393-bde8-4643-b536-f2f16eade875
+
+	measure 'Total Revenue' = SUM(Fact_Orders[Net_Amount])
+		formatString: \₹#,##0
+		displayFolder: 1 Sales
+		lineageTag: e8416e58-f41a-470d-a585-b381593001bc
+
+	measure 'Total Orders' = DISTINCTCOUNT(Fact_Orders[Order_Key])
+		formatString: #,##0
+		displayFolder: 1 Sales
+		lineageTag: 88bb7a55-a14f-4955-a0b3-28ccb106a473
+
+	measure 'Average Order Value (AOV)' = DIVIDE([Total Revenue], [Total Orders])
+		formatString: \₹#,##0
+		displayFolder: 1 Sales
+		lineageTag: a53d8c5d-ae88-4995-9269-73b75627c4e3
+
+	measure 'Total Spices Sold (kg)' = DIVIDE(SUM(Fact_Orders[Total_Weight_Grams]), 1000)
+		formatString: #,##0.0
+		displayFolder: 1 Sales
+		lineageTag: 0f9a9681-2529-4173-bc30-c2d891ba0158
+
+	measure 'Revenue per kg' = DIVIDE([Total Revenue], [Total Spices Sold (kg)])
+		formatString: \₹#,##0.00
+		displayFolder: 1 Sales
+		lineageTag: 26403329-a1dc-4646-af14-2feb70eeb97c
+
+	measure 'Taxable Revenue' = SUM(Fact_Orders[Taxable_Amount])
+		formatString: \₹#,##0
+		displayFolder: 1 Sales
+		lineageTag: a7528c16-433c-4f65-aed6-4c85389f7b6b
+
+	measure 'GST Collected' = SUM(Fact_Orders[Tax_Amount])
+		formatString: \₹#,##0
+		displayFolder: 1 Sales
+		lineageTag: 37376266-5074-4031-866d-844cf62132e5
+
+	measure 'Gross Billed Before Discount' = SUM(Fact_Orders[Line_Gross_Amount])
+		formatString: \₹#,##0
+		displayFolder: 1 Sales
+		lineageTag: e5a6eaf3-7a71-45b5-bcdf-7eb410c8a49e
+
+	measure 'Implied Discount' = [Gross Billed Before Discount] - (SUM(Fact_Orders[Net_Amount]) - SUM(Fact_Orders[Delivery_Fee]))
+		formatString: \₹#,##0
+		displayFolder: 1 Sales
+		lineageTag: 2b9e9fd1-cb58-4add-bec7-a5262e298825
+
+	measure 'Implied Discount %' = DIVIDE([Implied Discount], [Gross Billed Before Discount])
+		formatString: 0.0%
+		displayFolder: 1 Sales
+		lineageTag: 253f331b-a097-4188-8c42-5d5673da690e
+
+	measure 'Last Order Date' = MAX(Fact_Orders[Order_Date])
+		formatString: dd-mmm-yyyy
+		displayFolder: 1 Sales
+		lineageTag: e5971547-e85f-409c-a4e4-619653926ba7
+
+	measure 'Revenue MTD' = TOTALMTD([Total Revenue], Dim_Date[Date])
+		formatString: \₹#,##0
+		displayFolder: 2 Time
+		lineageTag: 6d1bdd50-7bc2-43fd-b4e1-3a9244ee7229
+
+	measure 'Revenue FY YTD' = TOTALYTD([Total Revenue], Dim_Date[Date], "03-31")
+		formatString: \₹#,##0
+		displayFolder: 2 Time
+		lineageTag: 7ea15f78-45d8-4d5f-93ed-ff9523b65cad
+
+	measure 'Revenue Previous Month' = CALCULATE([Total Revenue], DATEADD(Dim_Date[Date], -1, MONTH))
+		formatString: \₹#,##0
+		displayFolder: 2 Time
+		lineageTag: 3f9709f5-5097-4812-9b81-b1594301aad1
+
+	measure 'Revenue MoM %' =
+			VAR prev = [Revenue Previous Month]
+			RETURN IF(ISBLANK(prev), BLANK(), DIVIDE([Total Revenue] - prev, prev))
+		formatString: 0.0%
+		displayFolder: 2 Time
+		lineageTag: 95c241cf-752a-4419-b955-f74538f6f6eb
+
+	measure 'Revenue 3-Month Moving Avg' = DIVIDE(CALCULATE([Total Revenue], DATESINPERIOD(Dim_Date[Date], MAX(Dim_Date[Date]), -3, MONTH)), 3)
+		formatString: \₹#,##0
+		displayFolder: 2 Time
+		lineageTag: 435a2fee-5358-4b84-a8f3-a7be1f3f09f4
+
+	measure 'Online Revenue' = CALCULATE([Total Revenue], Fact_Orders[Channel] = "Online Web Storefront")
+		formatString: \₹#,##0
+		displayFolder: 3 Channels
+		lineageTag: 839446d9-973f-4d29-a6ac-c4fddcaca923
+
+	measure 'Counter Revenue' = CALCULATE([Total Revenue], Fact_Orders[Channel] = "Offline Retail Storefront")
+		formatString: \₹#,##0
+		displayFolder: 3 Channels
+		lineageTag: bf1e4344-80d3-42d2-9f4e-a550a662e2f8
+
+	measure 'Online Share %' = DIVIDE([Online Revenue], [Total Revenue])
+		formatString: 0.0%
+		displayFolder: 3 Channels
+		lineageTag: 0fbd6178-58aa-4824-be6a-8c9198641fcc
+
+	measure 'Online Orders' = CALCULATE([Total Orders], Fact_Orders[Channel] = "Online Web Storefront")
+		formatString: #,##0
+		displayFolder: 3 Channels
+		lineageTag: f6640188-ac9f-48e8-8e90-e9903c56486c
+
+	measure 'Counter Orders' = CALCULATE([Total Orders], Fact_Orders[Channel] = "Offline Retail Storefront")
+		formatString: #,##0
+		displayFolder: 3 Channels
+		lineageTag: 149d0019-cd7e-49f1-a87f-d54a72bf404e
+
+	measure 'B2B Revenue Share %' = DIVIDE(CALCULATE([Total Revenue], Fact_Orders[Buyer_Type] = "B2B (GST registered)"), [Total Revenue])
+		formatString: 0.0%
+		displayFolder: 3 Channels
+		lineageTag: 9e65a369-151f-4d3d-89e7-6a78edcc4502
+
+	measure 'Unique Customer Labels' = DISTINCTCOUNT(Fact_Orders[Customer_Label])
+		formatString: #,##0
+		displayFolder: 3 Channels
+		lineageTag: 4c061f90-b884-4a1d-90be-29bf6c77edfa
+
+	measure 'Top Customer Share %' =
+			VAR t = ADDCOLUMNS(VALUES(Fact_Orders[Customer_Label]), "Rev", [Total Revenue])
+			RETURN DIVIDE(MAXX(t, [Rev]), [Total Revenue])
+		formatString: 0.0%
+		displayFolder: 3 Channels
+		lineageTag: 733fb8ad-6268-4740-81d7-6941b8c26567
+
+	measure 'Top 5 Customers Share %' =
+			VAR t = ADDCOLUMNS(VALUES(Fact_Orders[Customer_Label]), "Rev", [Total Revenue])
+			RETURN DIVIDE(SUMX(TOPN(5, t, [Rev], DESC), [Rev]), [Total Revenue])
+		formatString: 0.0%
+		displayFolder: 3 Channels
+		lineageTag: d8918d00-683b-4452-89c9-f9c5895ff230
+
+	measure 'Data Source Status' = IF([Online Orders] = 0, "Excel only (API off / no web orders)", "Excel + Live API")
+		displayFolder: 3 Channels
+		lineageTag: a48f6187-8699-427a-8b44-50ea04165423
+
+	measure 'Free Delivery Qualifying Orders' = CALCULATE([Total Orders], Fact_Orders[Channel] = "Online Web Storefront", Fact_Orders[Total_Weight_Grams] >= 2000)
+		formatString: #,##0
+		displayFolder: 4 Delivery rule (online)
+		lineageTag: afe34aad-d3ca-4947-920a-69fe240a53eb
+
+	measure 'Orders Below 2 kg (Rs 40 fee)' = CALCULATE([Total Orders], Fact_Orders[Channel] = "Online Web Storefront", Fact_Orders[Total_Weight_Grams] < 2000)
+		formatString: #,##0
+		displayFolder: 4 Delivery rule (online)
+		lineageTag: 50830187-7d04-48df-80e5-86ce604f261b
+
+	measure 'Free Delivery Adoption Rate (%)' = DIVIDE([Free Delivery Qualifying Orders], [Online Orders])
+		formatString: 0.0%
+		displayFolder: 4 Delivery rule (online)
+		lineageTag: a40b9bcd-e564-4324-8bea-58b2f3bb9c54
+
+	measure 'Delivery Fees Collected' = CALCULATE(SUM(Fact_Orders[Delivery_Fee]), Fact_Orders[Channel] = "Online Web Storefront")
+		formatString: \₹#,##0
+		displayFolder: 4 Delivery rule (online)
+		lineageTag: 7618bd74-6083-4a21-8d4e-b0f56ef82bfc
+
+	measure 'Avg Online Basket Weight (kg)' = DIVIDE(CALCULATE(SUM(Fact_Orders[Total_Weight_Grams]), Fact_Orders[Channel] = "Online Web Storefront"), 1000 * [Online Orders])
+		formatString: #,##0.0
+		displayFolder: 4 Delivery rule (online)
+		lineageTag: 99455b00-3908-4066-aee6-6e27653afffd
+
+	measure 'Online Orders Within 500 g of Free Delivery' = CALCULATE([Total Orders], Fact_Orders[Channel] = "Online Web Storefront", Fact_Orders[Total_Weight_Grams] >= 1500, Fact_Orders[Total_Weight_Grams] < 2000)
+		formatString: #,##0
+		displayFolder: 4 Delivery rule (online)
+		lineageTag: 7eb943b9-1073-4c63-94b7-09ec048c8244
+
+	measure 'Bulk 1kg Quantity Sold' = CALCULATE(SUM(Fact_OrderItems[Quantity]), Fact_OrderItems[Weight_Tier] = "1000g")
+		formatString: #,##0
+		displayFolder: 5 Pack size (online)
+		lineageTag: 1afef08c-3db7-492f-a31a-f68550cba933
+
+	measure 'Trial 100g Quantity Sold' = CALCULATE(SUM(Fact_OrderItems[Quantity]), Fact_OrderItems[Weight_Tier] = "100g")
+		formatString: #,##0
+		displayFolder: 5 Pack size (online)
+		lineageTag: d2093f2e-09b4-4a4a-acbe-02796d551e9c
+
+	measure 'Bulk Pack Preference Ratio (%)' = DIVIDE([Bulk 1kg Quantity Sold], [Bulk 1kg Quantity Sold] + [Trial 100g Quantity Sold])
+		formatString: 0.0%
+		displayFolder: 5 Pack size (online)
+		lineageTag: 6af21ce9-3839-4156-8489-6aa0a0f39097
+
+	measure 'Product Revenue' = SUM(Fact_OrderItems[Net_Amount])
+		formatString: \₹#,##0
+		displayFolder: 6 Products
+		lineageTag: d4b61214-3aef-4841-8c4e-256bfa4896c6
+
+	measure 'Product Quantity (kg)' = DIVIDE(SUM(Fact_OrderItems[Weight_Grams]), 1000)
+		formatString: #,##0.0
+		displayFolder: 6 Products
+		lineageTag: 2c1b1132-977e-4ca9-b2ce-ad195d47fa5d
+
+	measure 'Products Sold' = DISTINCTCOUNT(Fact_OrderItems[Product_Key])
+		formatString: #,##0
+		displayFolder: 6 Products
+		lineageTag: 32fc7c69-e423-4dad-af8d-3525251aca99
+
+	measure 'Product Revenue Rank' = IF(ISBLANK([Product Revenue]), BLANK(), RANKX(ALLSELECTED(Dim_Products[Product_Key]), [Product Revenue], , DESC, Dense))
+		formatString: #,##0
+		displayFolder: 6 Products
+		lineageTag: a3c1f8e3-782f-4bd2-b97a-d284b9fec30f
+
+	measure 'Pareto Cumulative %' =
+			VAR cur = [Product Revenue]
+			VAR tbl = ALLSELECTED(Dim_Products[Product_Key])
+			VAR cumul = SUMX(FILTER(tbl, [Product Revenue] >= cur), [Product Revenue])
+			VAR total = SUMX(tbl, [Product Revenue])
+			RETURN IF(ISBLANK(cur), BLANK(), DIVIDE(cumul, total))
+		formatString: 0.0%
+		displayFolder: 6 Products
+		lineageTag: a693b269-7225-4d38-858d-b1c32f6cc2af
+
+	measure 'Pareto Class' =
+			VAR p = [Pareto Cumulative %]
+			RETURN IF(ISBLANK(p), BLANK(), IF(p <= 0.8, "A (top 80% of revenue)", IF(p <= 0.95, "B (next 15%)", "C (tail)")))
+		displayFolder: 6 Products
+		lineageTag: 5f454a55-f771-49f0-8b11-6a97fdd4079c
+
+	measure 'Orders Containing Product' = CALCULATE(DISTINCTCOUNT(Fact_OrderItems[Order_Key]))
+		formatString: #,##0
+		displayFolder: 7 Basket
+		lineageTag: b624c81a-068b-4329-8f34-6cf6382a1021
+
+	measure 'Orders With Both Products' =
+			VAR a = SELECTEDVALUE(Dim_Products[Product_Key])
+			VAR b = SELECTEDVALUE(Basket_Product[Product_Key])
+			VAR ordersA = CALCULATETABLE(VALUES(Fact_OrderItems[Order_Key]), Fact_OrderItems[Product_Key] = a)
+			VAR ordersB = CALCULATETABLE(VALUES(Fact_OrderItems[Order_Key]), Fact_OrderItems[Product_Key] = b, REMOVEFILTERS(Dim_Products))
+			RETURN IF(ISBLANK(a) || ISBLANK(b) || a = b, BLANK(), COUNTROWS(INTERSECT(ordersA, ordersB)))
+		formatString: #,##0
+		displayFolder: 7 Basket
+		lineageTag: 89639193-42e3-4553-91b0-ae7eb2d9b378
+
+	measure 'Basket Confidence %' = DIVIDE([Orders With Both Products], [Orders Containing Product])
+		formatString: 0.0%
+		displayFolder: 7 Basket
+		lineageTag: f6d71852-4c5c-4e87-a5f1-9884eb625bd3
+
+	measure 'Total Purchases' = SUM(Fact_Purchases[Net_Amount])
+		formatString: \₹#,##0
+		displayFolder: 8 Purchases
+		lineageTag: e9fcf23b-ca5c-49e8-ae63-0663fbddc406
+
+	measure 'Purchase Taxable' = SUM(Fact_Purchases[Taxable_Amount])
+		formatString: \₹#,##0
+		displayFolder: 8 Purchases
+		lineageTag: 18d450b3-5acd-4b63-81b0-881049e2a8f4
+
+	measure 'Purchase Invoices' = DISTINCTCOUNT(Fact_Purchases[Purchase_Key])
+		formatString: #,##0
+		displayFolder: 8 Purchases
+		lineageTag: 0b76d601-8104-4d87-b33a-89c808bf4117
+
+	measure 'Active Suppliers' = DISTINCTCOUNT(Fact_Purchases[Supplier_Key])
+		formatString: #,##0
+		displayFolder: 8 Purchases
+		lineageTag: 400b03ff-f0af-4a95-bb6a-4504fc5e187a
+
+	measure 'APMC and Packing Charges' = SUM(Fact_Purchases[APMC_Fee]) + SUM(Fact_Purchases[Packing])
+		formatString: \₹#,##0
+		displayFolder: 8 Purchases
+		lineageTag: 30ced785-aeb5-4d01-ac32-806a748017b6
+
+	measure 'Top Supplier Share %' =
+			VAR t = ADDCOLUMNS(VALUES(Fact_Purchases[Supplier_Key]), "Amt", [Total Purchases])
+			RETURN DIVIDE(MAXX(t, [Amt]), [Total Purchases])
+		formatString: 0.0%
+		displayFolder: 8 Purchases
+		lineageTag: da15347d-8a9f-4039-bf47-9b6e213489df
+
+	measure 'Sales minus Purchases (cash margin)' = [Taxable Revenue] - [Purchase Taxable]
+		formatString: \₹#,##0
+		displayFolder: 8 Purchases
+		lineageTag: 6b19c0f5-118c-4248-a5ad-aa62dda04743
+
+	measure 'Sales minus Purchases %' = DIVIDE([Sales minus Purchases (cash margin)], [Taxable Revenue])
+		formatString: 0.0%
+		displayFolder: 8 Purchases
+		lineageTag: 3263df23-7c52-40fa-89ea-08e546fc4821
+
+	measure 'Supplier Report Total' = SUM(Dim_Supplier[Reported_Trade_Amount])
+		formatString: \₹#,##0
+		displayFolder: 8 Purchases
+		lineageTag: 1856fdff-b9a9-4da6-9f27-7e1683e30e28
+
+	measure 'Supplier Report vs Register Gap' = [Supplier Report Total] - [Total Purchases]
+		formatString: \₹#,##0
+		displayFolder: 8 Purchases
+		lineageTag: c9bfe071-c74c-4b21-8560-d63d9cff6cfa
+
+	measure 'Latest Stock Date' = MAX(Fact_Stock[As_Of_Date])
+		formatString: dd-mmm-yyyy
+		displayFolder: 9 Stock
+		lineageTag: 9c584ae3-2b46-4935-a804-563d875e8f6e
+
+	measure 'Stock Qty (kg)' =
+			VAR d = MAX(Fact_Stock[As_Of_Date])
+			RETURN CALCULATE(SUM(Fact_Stock[Qty_Kg]), Fact_Stock[As_Of_Date] = d)
+		formatString: #,##0.0
+		displayFolder: 9 Stock
+		lineageTag: 5378de77-8763-4651-b9ac-a948b7e5ed12
+
+	measure 'Positive Stock (kg)' =
+			VAR d = MAX(Fact_Stock[As_Of_Date])
+			RETURN CALCULATE(SUM(Fact_Stock[Qty_Kg]), Fact_Stock[As_Of_Date] = d, Fact_Stock[Stock_Status] = "Positive")
+		formatString: #,##0.0
+		displayFolder: 9 Stock
+		lineageTag: 5598341d-0780-4454-8092-04affa34d86c
+
+	measure 'Negative Stock (kg)' =
+			VAR d = MAX(Fact_Stock[As_Of_Date])
+			RETURN CALCULATE(SUM(Fact_Stock[Qty_Kg]), Fact_Stock[As_Of_Date] = d, Fact_Stock[Stock_Status] = "Negative")
+		formatString: #,##0.0
+		displayFolder: 9 Stock
+		lineageTag: 869005b8-ac5a-4b12-946c-135b682a6e07
+
+	measure 'Negative Stock Items' =
+			VAR d = MAX(Fact_Stock[As_Of_Date])
+			RETURN CALCULATE(COUNTROWS(Fact_Stock), Fact_Stock[As_Of_Date] = d, Fact_Stock[Stock_Status] = "Negative")
+		formatString: #,##0
+		displayFolder: 9 Stock
+		lineageTag: c97a2f15-920d-443f-82b3-58e19c999bf9
+
+	measure 'Stock Items Tracked' =
+			VAR d = MAX(Fact_Stock[As_Of_Date])
+			RETURN CALCULATE(COUNTROWS(Fact_Stock), Fact_Stock[As_Of_Date] = d)
+		formatString: #,##0
+		displayFolder: 9 Stock
+		lineageTag: d174a067-9ad2-4800-a3ae-5a22e72cfbf4
+
+	measure 'Negative Stock Items %' = DIVIDE([Negative Stock Items], [Stock Items Tracked])
+		formatString: 0.0%
+		displayFolder: 9 Stock
+		lineageTag: 80ff0b31-a4cf-4dec-8392-8579b10ad920
+
+	column Dummy
+		dataType: int64
+		isHidden
+		lineageTag: bcfb49e2-b9d5-4703-97d4-e078226c65fc
+		summarizeBy: none
+		sourceColumn: Dummy
+
+	partition _Measures = m
+		mode: import
+		source = #table(type table [Dummy = Int64.Type], {{1}})
+
+	annotation PBI_ResultType = Table
+

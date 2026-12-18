@@ -1,0 +1,106 @@
+table Fact_OrderItems
+	lineageTag: 0e3dbeb6-04cf-4862-a74a-060e4d5bbed3
+
+	column Order_Key
+		dataType: string
+		isHidden
+		lineageTag: 50cebcee-32f6-45da-b4b4-46ca707dcc2e
+		summarizeBy: none
+		sourceColumn: Order_Key
+
+	column Line_No
+		dataType: int64
+		isHidden
+		lineageTag: 0a8f40dc-e8c4-45b7-ab02-4e0b4dfddd67
+		summarizeBy: none
+		sourceColumn: Line_No
+
+	column Product_Key
+		dataType: string
+		lineageTag: 8c505d3f-88d6-48dc-b5ac-138422e55439
+		summarizeBy: none
+		sourceColumn: Product_Key
+
+	column Product_Raw
+		dataType: string
+		lineageTag: fbe1e6c0-6d83-4537-bb2c-3e96ed6d5fa8
+		summarizeBy: none
+		sourceColumn: Product_Raw
+
+	column Weight_Tier
+		dataType: string
+		lineageTag: cab33934-f126-4b0a-89e0-a1e7ad162a9d
+		summarizeBy: none
+		sourceColumn: Weight_Tier
+
+	column UOM
+		dataType: string
+		lineageTag: 9b7c1fd7-3999-481f-9aec-f36c829c80df
+		summarizeBy: none
+		sourceColumn: UOM
+
+	column Quantity
+		dataType: double
+		lineageTag: f84efc7e-a4e2-41b7-86f0-b80d97cac0ec
+		summarizeBy: sum
+		sourceColumn: Quantity
+
+	column Weight_Grams
+		dataType: double
+		lineageTag: 2164d7e5-d560-4a6d-ba64-f18f788d22c2
+		summarizeBy: sum
+		sourceColumn: Weight_Grams
+
+	column Unit_Price
+		dataType: double
+		lineageTag: d1054158-acf3-40d5-a70c-19c19bb5e573
+		summarizeBy: none
+		sourceColumn: Unit_Price
+
+	column GST_Pct
+		dataType: double
+		lineageTag: c296436c-1ee3-4034-afbc-3a966822be63
+		summarizeBy: none
+		sourceColumn: GST_Pct
+
+	column Taxable_Amount
+		dataType: double
+		lineageTag: 427d3f18-cf09-424d-a835-45f27e0c0921
+		summarizeBy: sum
+		sourceColumn: Taxable_Amount
+
+	column Tax_Amount
+		dataType: double
+		lineageTag: 07b2add4-4fc6-4e51-a5bf-41177d569a66
+		summarizeBy: sum
+		sourceColumn: Tax_Amount
+
+	column Gross_Amount
+		dataType: double
+		lineageTag: 5d64c14c-9f93-4e4b-b5d6-3e1487b2734c
+		summarizeBy: sum
+		sourceColumn: Gross_Amount
+
+	column Net_Amount
+		dataType: double
+		lineageTag: af57231f-c415-426f-ae79-5408587c9733
+		summarizeBy: sum
+		sourceColumn: Net_Amount
+
+	partition Fact_OrderItems = m
+		mode: import
+		source =
+				// Unified product lines: Excel (Legacy ERP) + live API order_items.
+				let
+				    Combined = Table.Combine({Items_Offline, Items_Api}),
+				    Typed = Table.TransformColumnTypes(
+				        Combined,
+				        {{"Order_Key", type text}, {"Line_No", Int64.Type}, {"Product_Key", type text}, {"Product_Raw", type text},
+				         {"Weight_Tier", type text}, {"UOM", type text}, {"Quantity", type number}, {"Weight_Grams", type number},
+				         {"Unit_Price", type number}, {"GST_Pct", type number}, {"Taxable_Amount", type number},
+				         {"Tax_Amount", type number}, {"Gross_Amount", type number}, {"Net_Amount", type number}})
+				in
+				    Typed
+
+	annotation PBI_ResultType = Table
+

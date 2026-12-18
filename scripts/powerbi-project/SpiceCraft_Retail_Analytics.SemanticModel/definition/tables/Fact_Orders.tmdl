@@ -1,0 +1,140 @@
+table Fact_Orders
+	lineageTag: 58661c1e-3dc2-45db-a40a-54713ae08ab8
+
+	column Order_Key
+		dataType: string
+		isHidden
+		lineageTag: f07e9880-4480-470c-9c75-a8407899fe9e
+		summarizeBy: none
+		sourceColumn: Order_Key
+
+	column Order_Code
+		dataType: string
+		lineageTag: af5a3619-7159-4f5a-bd54-c021d9f1f66e
+		summarizeBy: none
+		sourceColumn: Order_Code
+
+	column Order_Date
+		dataType: dateTime
+		formatString: dd-mmm-yyyy
+		lineageTag: 5259b4b9-3e8c-4e69-8eba-dec8695d4bbc
+		summarizeBy: none
+		sourceColumn: Order_Date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Channel
+		dataType: string
+		lineageTag: 07984cd1-02df-4ae5-b9a4-8d490d6ee92a
+		summarizeBy: none
+		sourceColumn: Channel
+
+	column Customer_Label
+		dataType: string
+		lineageTag: 569cf558-8166-4db5-a909-45b0033c5d25
+		summarizeBy: none
+		sourceColumn: Customer_Label
+
+	column Buyer_Type
+		dataType: string
+		lineageTag: fd9b2e0e-3a76-416c-9347-fd7d8aff5751
+		summarizeBy: none
+		sourceColumn: Buyer_Type
+
+	column Status
+		dataType: string
+		lineageTag: ca36af76-3fc9-4215-a0f6-ce33ed07eb8e
+		summarizeBy: none
+		sourceColumn: Status
+
+	column Payment_Method
+		dataType: string
+		lineageTag: 883beee3-6272-44c2-adb9-2e25967fb5e2
+		summarizeBy: none
+		sourceColumn: Payment_Method
+
+	column Total_Weight_Grams
+		dataType: double
+		lineageTag: 9d30facc-d5cd-4135-a153-110228ce6fd0
+		summarizeBy: sum
+		sourceColumn: Total_Weight_Grams
+
+	column Taxable_Amount
+		dataType: double
+		lineageTag: e557cef1-1053-438e-9ab1-33d6ce3ef54a
+		summarizeBy: sum
+		sourceColumn: Taxable_Amount
+
+	column Tax_Amount
+		dataType: double
+		lineageTag: 15258e81-9c5b-4021-ae45-0446dbfda62c
+		summarizeBy: sum
+		sourceColumn: Tax_Amount
+
+	column Delivery_Fee
+		dataType: double
+		lineageTag: 49de94f8-8fce-49ef-a484-e03a37e3fdad
+		summarizeBy: sum
+		sourceColumn: Delivery_Fee
+
+	column Net_Amount
+		dataType: double
+		lineageTag: 5eb775f3-493c-43d3-932b-f191149beaf3
+		summarizeBy: sum
+		sourceColumn: Net_Amount
+
+	column Line_Gross_Amount
+		dataType: double
+		lineageTag: c2c11d50-384e-4c73-8766-652c96e313f6
+		summarizeBy: sum
+		sourceColumn: Line_Gross_Amount
+
+	column Source_File
+		dataType: string
+		lineageTag: 2ffa5b42-ba48-4137-b29b-3eabc4184f0d
+		summarizeBy: none
+		sourceColumn: Source_File
+
+	column Weight_Bucket_Sort
+		dataType: int64
+		isHidden
+		lineageTag: bf5a2d90-55b5-4254-8829-a250bceb81ef
+		summarizeBy: none
+		sourceColumn: Weight_Bucket_Sort
+
+	column Weight_Bucket
+		dataType: string
+		lineageTag: b675d86e-43f1-4476-9b98-b7a1ff8cb15a
+		summarizeBy: none
+		sourceColumn: Weight_Bucket
+		sortByColumn: Weight_Bucket_Sort
+
+	partition Fact_Orders = m
+		mode: import
+		source =
+				// Unified orders: Excel (Legacy ERP counter invoices) + live API (web store). One row per order/invoice.
+				let
+				    Combined = Table.Combine({Orders_Offline, Orders_Api}),
+				    Bucket = (g as nullable number) as number =>
+				        if g = null or g <= 0 then 0
+				        else if g < 500 then 1
+				        else if g < 1000 then 2
+				        else if g < 2000 then 3
+				        else if g < 3000 then 4
+				        else if g < 5000 then 5
+				        else 6,
+				    Labels = {"No kg weight", "< 500 g", "500 g - 1 kg", "1 - 2 kg", "2 - 3 kg", "3 - 5 kg", "5 kg +"},
+				    WithBucket = Table.AddColumn(Combined, "Weight_Bucket_Sort", each Bucket([Total_Weight_Grams]), Int64.Type),
+				    WithLabel = Table.AddColumn(WithBucket, "Weight_Bucket", each Labels{[Weight_Bucket_Sort]}, type text),
+				    Typed = Table.TransformColumnTypes(
+				        WithLabel,
+				        {{"Order_Key", type text}, {"Order_Code", type text}, {"Order_Date", type date}, {"Channel", type text},
+				         {"Customer_Label", type text}, {"Buyer_Type", type text}, {"Status", type text},
+				         {"Payment_Method", type text}, {"Total_Weight_Grams", type number}, {"Taxable_Amount", type number},
+				         {"Tax_Amount", type number}, {"Delivery_Fee", type number}, {"Net_Amount", type number},
+				         {"Line_Gross_Amount", type number}, {"Source_File", type text}})
+				in
+				    Typed
+
+	annotation PBI_ResultType = Table
+

@@ -1,0 +1,134 @@
+table Dim_Date
+	lineageTag: 4c7d5d02-42b1-4e1b-85de-0c3af60b58b3
+	dataCategory: Time
+
+	column Date
+		dataType: dateTime
+		isKey
+		formatString: dd-mmm-yyyy
+		lineageTag: a8c1d16e-35eb-487d-a8e1-dd521d04fcb9
+		summarizeBy: none
+		sourceColumn: Date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Year
+		dataType: int64
+		lineageTag: 510ed26e-7a06-4ca1-af5b-25402c055a15
+		summarizeBy: none
+		sourceColumn: Year
+
+	column Quarter
+		dataType: string
+		lineageTag: 367be883-fecd-407a-bcf3-7089ec5f5e5d
+		summarizeBy: none
+		sourceColumn: Quarter
+
+	column Month_Number
+		dataType: int64
+		lineageTag: 9c9d7d4b-a0dc-4154-ad69-5839a2555e28
+		summarizeBy: none
+		sourceColumn: Month_Number
+
+	column Month_Name
+		dataType: string
+		lineageTag: 676aca0c-9131-4302-90be-da3abdf34c5f
+		summarizeBy: none
+		sourceColumn: Month_Name
+		sortByColumn: Month_Number
+
+	column Year_Month
+		dataType: string
+		lineageTag: 95ceb2ef-64e8-4ffa-b70b-1ab8adaab233
+		summarizeBy: none
+		sourceColumn: Year_Month
+		sortByColumn: Year_Month_Sort
+
+	column Year_Month_Sort
+		dataType: int64
+		isHidden
+		lineageTag: 11873e8b-2ab9-42cb-b739-6b6af6115322
+		summarizeBy: none
+		sourceColumn: Year_Month_Sort
+
+	column Day
+		dataType: int64
+		lineageTag: 172b1d19-c2f8-4f5a-8cac-034eedd12a15
+		summarizeBy: none
+		sourceColumn: Day
+
+	column Day_Name
+		dataType: string
+		lineageTag: e7fea820-4375-47b9-9d5d-fe79bbbb6ae2
+		summarizeBy: none
+		sourceColumn: Day_Name
+		sortByColumn: Day_Of_Week_Number
+
+	column Day_Of_Week_Number
+		dataType: int64
+		isHidden
+		lineageTag: e91c3b21-0ae8-40ec-8477-4cf05ac1aeba
+		summarizeBy: none
+		sourceColumn: Day_Of_Week_Number
+
+	column Is_Weekend
+		dataType: boolean
+		lineageTag: 359c0fcf-ea67-4d50-9bb4-0d36236d8f66
+		summarizeBy: none
+		sourceColumn: Is_Weekend
+
+	column Fiscal_Year
+		dataType: string
+		lineageTag: ad6974c7-1bb8-4dba-8eee-33b654e43bca
+		summarizeBy: none
+		sourceColumn: Fiscal_Year
+
+	column Fiscal_Month_Number
+		dataType: int64
+		lineageTag: 696ce48e-3c0b-444c-8269-9b590ba7b72e
+		summarizeBy: none
+		sourceColumn: Fiscal_Month_Number
+
+	partition Dim_Date = m
+		mode: import
+		source =
+				// Calendar covering every order/purchase date, plus the current year. Indian fiscal year (Apr-Mar).
+				let
+				    Dates = List.RemoveNulls(
+				        List.Combine({
+				            Table.Column(Orders_Offline, "Order_Date"),
+				            Table.Column(Orders_Api, "Order_Date"),
+				            Table.Column(Fact_Purchases, "Purchase_Date")})),
+				    Today = Date.From(DateTime.LocalNow()),
+				    MinD = if List.Count(Dates) = 0 then #date(2026, 4, 1) else List.Min(Dates),
+				    MaxD = if List.Count(Dates) = 0 then Today else List.Max({List.Max(Dates), Today}),
+				    StartD = Date.StartOfYear(MinD),
+				    EndD = Date.EndOfYear(MaxD),
+				    DateList = List.Dates(StartD, Duration.Days(EndD - StartD) + 1, #duration(1, 0, 0, 0)),
+				    Shaped = Table.FromRecords(
+				        List.Transform(DateList, (d) =>
+				            let fy = if Date.Month(d) >= 4 then Date.Year(d) else Date.Year(d) - 1
+				            in [
+				                Date = d,
+				                Year = Date.Year(d),
+				                Quarter = "Q" & Text.From(Date.QuarterOfYear(d)),
+				                Month_Number = Date.Month(d),
+				                Month_Name = Date.ToText(d, [Format = "MMM", Culture = "en-US"]),
+				                Year_Month = Date.ToText(d, [Format = "yyyy-MM"]),
+				                Year_Month_Sort = Date.Year(d) * 100 + Date.Month(d),
+				                Day = Date.Day(d),
+				                Day_Name = Date.ToText(d, [Format = "ddd", Culture = "en-US"]),
+				                Day_Of_Week_Number = Date.DayOfWeek(d, Day.Monday) + 1,
+				                Is_Weekend = Date.DayOfWeek(d, Day.Monday) >= 5,
+				                Fiscal_Year = "FY " & Text.From(fy) & "-" & Text.End(Text.From(fy + 1), 2),
+				                Fiscal_Month_Number = Number.Mod(Date.Month(d) - 4, 12) + 1
+				            ]),
+				        type table [Date = date, Year = Int64.Type, Quarter = text, Month_Number = Int64.Type, Month_Name = text,
+				                    Year_Month = text, Year_Month_Sort = Int64.Type, Day = Int64.Type, Day_Name = text,
+				                    Day_Of_Week_Number = Int64.Type, Is_Weekend = logical, Fiscal_Year = text,
+				                    Fiscal_Month_Number = Int64.Type])
+				in
+				    Shaped
+
+	annotation PBI_ResultType = Table
+

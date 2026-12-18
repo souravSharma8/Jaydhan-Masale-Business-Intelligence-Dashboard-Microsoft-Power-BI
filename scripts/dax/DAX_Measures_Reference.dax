@@ -1,0 +1,223 @@
+// ==============================================================================
+// SPICECRAFT RETAIL (SAMPLE) BUSINESS INTELLIGENCE PROJECT
+// CORE DAX MEASURES REPOSITORY (PRODUCTION AUDITED)
+// Folder: D:\Mini Project\SpiceCraft_PowerBI\Data_Model_DAX
+// ==============================================================================
+
+// ------------------------------------------------------------------------------
+// TABLE 1: Sales Measures (_Sales_Measures)
+// ------------------------------------------------------------------------------
+
+// Total Sales Revenue (Invoice Net Amount from Header - Authoritative)
+Total Sales (Net) = 
+SUM(Fact_Sales_Invoices[Net_Amount])
+
+// Total Taxable Sales from Line Items
+Total Sales (Taxable) = 
+SUM(Fact_Sales_Items[Taxable_Amount])
+
+// Total Sales Tax Collected (CGST + SGST + IGST)
+Total Sales Tax = 
+SUM(Fact_Sales_Items[Total_Tax_Amount])
+
+// Total Gross Sales (Taxable + Tax)
+Total Sales (Gross) = 
+SUM(Fact_Sales_Items[Line_Gross_Amount])
+
+// Total Sales Invoices Count (Distinct Invoice Count)
+Total Sales Invoices = 
+DISTINCTCOUNT(Fact_Sales_Invoices[Invoice_No])
+
+// Total Sales Transactions (Unique header rows including split duplicates)
+Total Sales Transactions = 
+COUNTROWS(Fact_Sales_Invoices)
+
+// Total Sales Line Items Count
+Total Sales Line Items = 
+COUNTROWS(Fact_Sales_Items)
+
+// Total Quantity Sold (in KG / Units)
+Total Sales Quantity = 
+SUM(Fact_Sales_Items[Quantity])
+
+// Average Order Value (AOV / Average Ticket Size per Invoice)
+Average Order Value = 
+DIVIDE([Total Sales (Net)], [Total Sales Invoices], 0)
+
+// Average Sales per Line Item
+Average Revenue per Line Item = 
+DIVIDE([Total Sales (Taxable)], [Total Sales Line Items], 0)
+
+// Average Items per Invoice
+Average Items per Invoice = 
+DIVIDE([Total Sales Line Items], [Total Sales Invoices], 0)
+
+// Active Customer Count
+Distinct Customers Count = 
+DISTINCTCOUNT(Fact_Sales_Invoices[Customer_Name])
+
+// ------------------------------------------------------------------------------
+// TABLE 2: Purchasing & Supplier Measures (_Purchase_Measures)
+// ------------------------------------------------------------------------------
+
+// Total Purchases (Invoice Net Amount from Header - Authoritative)
+Total Purchases (Net) = 
+SUM(Fact_Purchases[Net_Amount])
+
+// Total Purchases (Taxable Basic Amount)
+Total Purchases (Taxable) = 
+SUM(Fact_Purchases[Tot_Taxable_Amt])
+
+// Total Purchase Tax Paid (Input Tax Credit)
+Total Purchase Tax = 
+SUM(Fact_Purchases[Tot_CGST]) + SUM(Fact_Purchases[Tot_SGST]) + SUM(Fact_Purchases[Tot_IGST])
+
+// Total Purchase Invoices Count
+Total Purchase Invoices = 
+DISTINCTCOUNT(Fact_Purchases[Invoice_No])
+
+// Total Active Suppliers Count
+Total Active Suppliers = 
+DISTINCTCOUNT(Fact_Purchases[Supplier_Key])
+
+// Total Purchase Quantity Procured
+Total Purchase Quantity = 
+SUM(Fact_Purchase_Items[Quantity])
+
+// Average Purchase Invoice Value
+Average Purchase Invoice Value = 
+DIVIDE([Total Purchases (Net)], [Total Purchase Invoices], 0)
+
+// ------------------------------------------------------------------------------
+// TABLE 3: Qualified Commercial & Financial Margin Measures (_Financial_Measures)
+// Note: Revenue minus purchases is explicitly qualified as Net Cash Trading Variance
+// because Cost-of-Goods-Sold (COGS) methodology and inventory adjustments are unverified.
+// ------------------------------------------------------------------------------
+
+// Net Trading Inflow / Outflow Variance (Qualified Metric)
+Net Cash Trading Variance = 
+[Total Sales (Net)] - [Total Purchases (Net)]
+
+// Net Tax Liability (Output GST Collected minus Input GST Paid)
+Net GST Liability = 
+[Total Sales Tax] - [Total Purchase Tax]
+
+// Qualified Sales-to-Purchase Ratio
+Sales to Purchase Ratio = 
+DIVIDE([Total Sales (Net)], [Total Purchases (Net)], 0)
+
+// ------------------------------------------------------------------------------
+// TABLE 4: Time Intelligence Measures (_Time_Intelligence)
+// ------------------------------------------------------------------------------
+
+// Sales Month-to-Date (MTD)
+Sales MTD = 
+TOTALMTD([Total Sales (Net)], Dim_Date[Date])
+
+// Purchases Month-to-Date (MTD)
+Purchases MTD = 
+TOTALMTD([Total Purchases (Net)], Dim_Date[Date])
+
+// Previous Month Sales
+Sales Previous Month = 
+CALCULATE([Total Sales (Net)], DATEADD(Dim_Date[Date], -1, MONTH))
+
+// Month-over-Month Sales Growth Value
+Sales MoM Growth = 
+IF(
+    ISBLANK([Sales Previous Month]),
+    BLANK(),
+    [Total Sales (Net)] - [Sales Previous Month]
+)
+
+// Month-over-Month Sales Growth Percentage
+Sales MoM Growth % = 
+DIVIDE([Sales MoM Growth], [Sales Previous Month], 0)
+
+// ------------------------------------------------------------------------------
+// TABLE 5: Inventory & Data Quality Measures (_Inventory_Measures)
+// ------------------------------------------------------------------------------
+
+// Total Stock Quantity across all items
+Total Stock Quantity = 
+SUM(Fact_Inventory_Stock[Stock_Qty])
+
+// Negative Stock Quantity (Data Quality Defect Indicator)
+Negative Stock Quantity = 
+CALCULATE(
+    SUM(Fact_Inventory_Stock[Stock_Qty]),
+    Fact_Inventory_Stock[Stock_Qty] < 0
+)
+
+// Positive Stock Quantity
+Positive Stock Quantity = 
+CALCULATE(
+    SUM(Fact_Inventory_Stock[Stock_Qty]),
+    Fact_Inventory_Stock[Stock_Qty] > 0
+)
+
+// Total Tracked Stock Items
+Total Stock Items Tracked = 
+COUNTROWS(Fact_Inventory_Stock)
+
+// Count of Items with Negative Stock Flags
+Negative Stock Items Count = 
+CALCULATE(
+    COUNTROWS(Fact_Inventory_Stock),
+    Fact_Inventory_Stock[Stock_Qty] < 0
+)
+
+// Count of Items with Positive Stock
+Positive Stock Items Count = 
+CALCULATE(
+    COUNTROWS(Fact_Inventory_Stock),
+    Fact_Inventory_Stock[Stock_Qty] > 0
+)
+
+// Count of Zero Stock Items
+Zero Stock Items Count = 
+CALCULATE(
+    COUNTROWS(Fact_Inventory_Stock),
+    Fact_Inventory_Stock[Stock_Qty] = 0
+)
+
+// Negative Stock Defect Ratio
+Negative Stock Item % = 
+DIVIDE([Negative Stock Items Count], [Total Stock Items Tracked], 0)
+
+// Unverified Inventory Valuation Notice (DAX Text Flag)
+Inventory Valuation Status Notice = 
+"UNVERIFIED INVENTORY VALUATION: " & FORMAT([Negative Stock Item %], "0.0%") & " of tracked items (" & [Negative Stock Items Count] & " SKUs) show negative physical stock due to unrecorded inward production batches."
+
+// ------------------------------------------------------------------------------
+// TABLE 6: Online Orders Measures (_Online_Measures)
+// Order-level GMV and distinct order count prevents multi-item double counting.
+// ------------------------------------------------------------------------------
+
+// Total Online Orders Count (Distinct Orders)
+Total Online Orders = 
+DISTINCTCOUNT(Fact_Online_Orders[Order_Code])
+
+// Total Online GMV (Order Level Header - Strictly avoids item row duplicate summation)
+Online Orders GMV = 
+SUM(Fact_Online_Orders[Grand_Total])
+
+// Online Subtotal
+Online Subtotal = 
+SUM(Fact_Online_Orders[Subtotal])
+
+// Online Delivery Fees Collected
+Online Delivery Fees = 
+SUM(Fact_Online_Orders[Delivery_Fee])
+
+// Average Online Order Value (AOV per distinct order)
+Average Online Order Value = 
+DIVIDE([Online Orders GMV], [Total Online Orders], 0)
+
+// Online Order Line Items Count
+Total Online Order Items = 
+COUNTROWS(Fact_Online_Order_Items)
+
+// Average Items per Online Order
+Average Items per Online Order = 
+DIVIDE([Total Online Order Items], [Total Online Orders], 0)

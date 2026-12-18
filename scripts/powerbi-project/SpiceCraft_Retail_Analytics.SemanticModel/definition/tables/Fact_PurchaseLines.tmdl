@@ -1,0 +1,103 @@
+table Fact_PurchaseLines
+	lineageTag: b10173a8-656a-4b0f-bf82-de1a38a77b58
+
+	column Purchase_Key
+		dataType: string
+		isHidden
+		lineageTag: 4fe09955-f5d5-42a6-a90d-4d97621a9c3f
+		summarizeBy: none
+		sourceColumn: Purchase_Key
+
+	column Line_No
+		dataType: int64
+		isHidden
+		lineageTag: 654dcb2f-eb36-4aa0-af09-ec10ad511530
+		summarizeBy: none
+		sourceColumn: Line_No
+
+	column Product_Key
+		dataType: string
+		lineageTag: 577e710f-fc8b-4294-bb18-a0ce0d20fde8
+		summarizeBy: none
+		sourceColumn: Product_Key
+
+	column Product_Raw
+		dataType: string
+		lineageTag: 28c54723-4667-4717-8e74-fed30fb4f931
+		summarizeBy: none
+		sourceColumn: Product_Raw
+
+	column UOM
+		dataType: string
+		lineageTag: aa67f060-be09-46f0-bc2d-d801feb318a7
+		summarizeBy: none
+		sourceColumn: UOM
+
+	column Quantity
+		dataType: double
+		lineageTag: 39ca085c-4e10-4021-811f-4ded10299318
+		summarizeBy: sum
+		sourceColumn: Quantity
+
+	column GST_Pct
+		dataType: double
+		lineageTag: b3799061-14bd-4f88-bfba-6921b68f9d43
+		summarizeBy: none
+		sourceColumn: GST_Pct
+
+	column Taxable_Amount
+		dataType: double
+		lineageTag: 348639ad-e491-4694-938b-d332ff386e4e
+		summarizeBy: sum
+		sourceColumn: Taxable_Amount
+
+	column Tax_Amount
+		dataType: double
+		lineageTag: bdd9b093-a423-411c-adb3-f39be58a63ba
+		summarizeBy: sum
+		sourceColumn: Tax_Amount
+
+	column Line_Amount
+		dataType: double
+		lineageTag: cdedf5be-fd55-47dc-9221-ad653e8671a5
+		summarizeBy: sum
+		sourceColumn: Line_Amount
+
+	column Source_File
+		dataType: string
+		lineageTag: 57490e6b-1163-4af5-9d59-229526a4332e
+		summarizeBy: none
+		sourceColumn: Source_File
+
+	partition Fact_PurchaseLines = m
+		mode: import
+		source =
+				// NOTE: in the Legacy ERP purchase register "Qty" is often 1 per lot even for large amounts, so use
+				// amounts (not Qty) for purchase analysis. Quantity is kept as-exported.
+				let
+				    Num = (v) => try Number.From(v) otherwise null,
+				    Lines = Table.SelectRows(Stg_Purchase, each [Product] <> null),
+				    Indexed = Table.AddIndexColumn(Lines, "Line_No", 1, 1, Int64.Type),
+				    Shaped = Table.FromRecords(
+				        Table.TransformRows(Indexed, (r) => [
+				            Purchase_Key = "PUR|" & r[Invoice_Key],
+				            Line_No = r[Line_No],
+				            Product_Key = fnProductKey(Text.From(r[Product])),
+				            Product_Raw = Text.From(r[Product]),
+				            UOM = if r[UOM] = null then null else Text.From(r[UOM]),
+				            Quantity = Num(r[Qty]),
+				            GST_Pct = Num(r[#"GSt%"]),
+				            Taxable_Amount = Num(r[#"Taxable Amt"]),
+				            Tax_Amount = (Num(r[IGST]) ?? 0) + (Num(r[CGST]) ?? 0) + (Num(r[SGST]) ?? 0),
+				            Line_Amount = (Num(r[#"Taxable Amt"]) ?? 0) + (Num(r[IGST]) ?? 0) + (Num(r[CGST]) ?? 0) + (Num(r[SGST]) ?? 0),
+				            Source_File = r[Source_File]
+				        ]),
+				        type table [Purchase_Key = text, Line_No = Int64.Type, Product_Key = nullable text, Product_Raw = text,
+				                    UOM = nullable text, Quantity = nullable number, GST_Pct = nullable number,
+				                    Taxable_Amount = nullable number, Tax_Amount = number, Line_Amount = number,
+				                    Source_File = text])
+				in
+				    Shaped
+
+	annotation PBI_ResultType = Table
+

@@ -1,0 +1,17 @@
+table Basket_Product
+	lineageTag: 22d03640-6158-4f68-8316-4695135fb8c9
+
+	column Product_Key
+		dataType: string
+		lineageTag: 0babfc45-6fdc-462b-bef5-f245daca33a6
+		summarizeBy: none
+		sourceColumn: Product_Key
+
+	partition Basket_Product = m
+		mode: import
+		source =
+				// Disconnected copy of Dim_Products used as the COLUMNS of the market-basket matrix (no relationship).
+				Table.SelectColumns(Dim_Products, {"Product_Key"})
+
+	annotation PBI_ResultType = Table
+

@@ -1,0 +1,55 @@
+table Dim_Products
+	lineageTag: 8a45418e-2866-46e0-bb44-467f28920c41
+
+	column Product_Key
+		dataType: string
+		lineageTag: 3950839e-de8f-4c5e-b4e0-346f68ff6aa5
+		summarizeBy: none
+		sourceColumn: Product_Key
+
+	column Product_Name
+		dataType: string
+		lineageTag: 2342fc6b-6b6d-4c7c-af8c-5d4fa2bce506
+		summarizeBy: none
+		sourceColumn: Product_Name
+
+	column Category
+		dataType: string
+		lineageTag: 5f7ae6ec-e8ac-49b8-a623-ff0a7836fd43
+		summarizeBy: none
+		sourceColumn: Category
+
+	partition Dim_Products = m
+		mode: import
+		source =
+				// Every product seen in sales, purchases, stock or the API (after name cleaning / Product_Map).
+				// Category: Product_Map file first, otherwise a simple keyword rule you can refine.
+				let
+				    Keys = Table.Combine({
+				        Table.SelectColumns(Items_Offline, {"Product_Key"}),
+				        Table.SelectColumns(Items_Api, {"Product_Key"}),
+				        Table.SelectColumns(Fact_PurchaseLines, {"Product_Key"}),
+				        Table.SelectColumns(Fact_Stock, {"Product_Key"})}),
+				    Distinct = Table.Distinct(Table.SelectRows(Keys, each [Product_Key] <> null and [Product_Key] <> "")),
+				    MapCat = Table.Distinct(
+				        Table.SelectRows(Product_Map, each [Category] <> null),
+				        {"Clean_Key"}),
+				    Joined = Table.NestedJoin(Distinct, {"Product_Key"}, MapCat, {"Clean_Key"}, "M", JoinKind.LeftOuter),
+				    Expanded = Table.ExpandTableColumn(Joined, "M", {"Category"}, {"Mapped_Category"}),
+				    Rule = (k as text) as text =>
+				        if Text.Contains(k, "MIRCHI") or Text.Contains(k, "CHILLI") or Text.Contains(k, "CHILI") then "Chilli"
+				        else if Text.Contains(k, "HALDI") or Text.Contains(k, "TURMERIC") then "Turmeric"
+				        else if Text.Contains(k, "MASALA") then "Blended Masala"
+				        else "Other Spices & Provisions",
+				    Shaped = Table.FromRecords(
+				        Table.TransformRows(Expanded, (r) => [
+				            Product_Key = r[Product_Key],
+				            Product_Name = Text.Proper(r[Product_Key]),
+				            Category = r[Mapped_Category] ?? Rule(r[Product_Key])
+				        ]),
+				        type table [Product_Key = text, Product_Name = text, Category = text])
+				in
+				    Shaped
+
+	annotation PBI_ResultType = Table
+

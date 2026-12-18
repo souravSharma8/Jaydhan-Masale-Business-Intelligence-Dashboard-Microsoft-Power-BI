@@ -1,0 +1,36 @@
+relationship rel_01
+	fromColumn: Fact_OrderItems.Order_Key
+	toColumn: Fact_Orders.Order_Key
+
+relationship rel_02
+	fromColumn: Fact_Orders.Order_Date
+	toColumn: Dim_Date.Date
+
+relationship rel_03
+	fromColumn: Fact_Orders.Channel
+	toColumn: Dim_Channel.Channel
+
+relationship rel_04
+	fromColumn: Fact_OrderItems.Product_Key
+	toColumn: Dim_Products.Product_Key
+
+relationship rel_05
+	fromColumn: Fact_PurchaseLines.Purchase_Key
+	toColumn: Fact_Purchases.Purchase_Key
+
+relationship rel_06
+	fromColumn: Fact_Purchases.Purchase_Date
+	toColumn: Dim_Date.Date
+
+relationship rel_07
+	fromColumn: Fact_Purchases.Supplier_Key
+	toColumn: Dim_Supplier.Supplier_Key
+
+relationship rel_08
+	fromColumn: Fact_PurchaseLines.Product_Key
+	toColumn: Dim_Products.Product_Key
+
+relationship rel_09
+	fromColumn: Fact_Stock.Product_Key
+	toColumn: Dim_Products.Product_Key
+

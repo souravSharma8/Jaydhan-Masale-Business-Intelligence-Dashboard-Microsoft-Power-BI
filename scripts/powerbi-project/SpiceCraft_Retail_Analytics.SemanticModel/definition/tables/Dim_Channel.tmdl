@@ -1,0 +1,32 @@
+table Dim_Channel
+	lineageTag: fc48bd21-b0ab-40db-8d27-17157e086b37
+
+	column Channel
+		dataType: string
+		lineageTag: 52dfadae-986d-4ae1-9892-fb6fb4a42183
+		summarizeBy: none
+		sourceColumn: Channel
+
+	column Channel_Short
+		dataType: string
+		lineageTag: fd2228ea-8812-4f44-8efc-df4a566f1ca0
+		summarizeBy: none
+		sourceColumn: Channel_Short
+
+	column Channel_Sort
+		dataType: int64
+		isHidden
+		lineageTag: 5d5f1728-fd2b-4918-bd41-5e54967a1fd6
+		summarizeBy: none
+		sourceColumn: Channel_Sort
+
+	partition Dim_Channel = m
+		mode: import
+		source =
+				#table(
+				    type table [Channel = text, Channel_Short = text, Channel_Sort = Int64.Type],
+				    {{"Online Web Storefront", "Online", 1},
+				     {"Offline Retail Storefront", "Counter", 2}})
+
+	annotation PBI_ResultType = Table
+
